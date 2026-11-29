@@ -9,6 +9,12 @@ import { getClientSessionUser, hasClientSession, purgeClientSession } from '@/li
 import { useLang } from '@/lib/i18n/context';
 import { translateCategoryLabel } from '@/lib/i18n/format';
 
+/** `YYYY-MM-DDTHH:mm` in the user's LOCAL time (what `<input type="datetime-local">` expects; `toISOString` is UTC). */
+function toLocalDatetimeInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export default function CreateStreamPage() {
   const router = useRouter();
   const { lang, t: L } = useLang();
@@ -20,6 +26,7 @@ export default function CreateStreamPage() {
   const [privatePassword, setPrivatePassword] = useState('');
   const [maxViewers, setMaxViewers] = useState<number>(25);
   const [requireLogin, setRequireLogin] = useState<boolean>(true);
+  const [startMode, setStartMode] = useState<'NOW' | 'LATER'>('NOW');
   const [scheduledAt, setScheduledAt] = useState('');
   const [categories, setCategories] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -117,17 +124,23 @@ export default function CreateStreamPage() {
     setError(null);
     setNeedsSignIn(false);
 
-    if (scheduledAt && new Date(scheduledAt).getTime() < Date.now()) {
+    const isScheduled = startMode === 'LATER';
+    if (isScheduled && !scheduledAt) {
+      setError(L('Please pick the date and time for your scheduled broadcast.', 'कृपया निर्धारित प्रसारण की तिथि और समय चुनें।'));
+      return;
+    }
+    const schedMs = isScheduled && scheduledAt ? new Date(scheduledAt).getTime() : NaN;
+    if (isScheduled && (!Number.isFinite(schedMs) || schedMs < Date.now())) {
       setError(L('Scheduled time must be in the future.', 'निर्धारित समय भविष्य का होना चाहिए।'));
       return;
     }
-
-    setLoading(true);
 
     if (!hasClientSession()) {
       router.push('/login?redirect=/studio/create');
       return;
     }
+
+    setLoading(true);
 
     try {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
@@ -143,7 +156,7 @@ export default function CreateStreamPage() {
           categoryId,
           visibility,
           videoQuality,
-          scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : undefined,
+          scheduledAt: isScheduled && scheduledAt ? new Date(scheduledAt).toISOString() : undefined,
         }),
       });
 
@@ -195,7 +208,9 @@ export default function CreateStreamPage() {
         }
       }
 
-      router.push(`/studio/${data.id}`);
+      // A scheduled broadcast is not started now: send the pandit to their stream list (where it can be edited
+      // or cancelled and opened later) instead of the camera/mic studio.
+      router.push(isScheduled ? '/studio/streams' : `/studio/${data.id}`);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -382,7 +397,7 @@ export default function CreateStreamPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4">
             <div>
               <label className="block text-xs font-semibold text-stone-300 mb-1.5">
                 {L('Visibility', 'दृश्यता')}
@@ -413,18 +428,68 @@ export default function CreateStreamPage() {
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-stone-300 mb-1.5">
-                {L('Schedule for Later (Optional)', 'बाद के लिए निर्धारित करें (वैकल्पिक)')}
-              </label>
-              <input
-                type="datetime-local"
-                value={scheduledAt}
-                min={new Date(Date.now() + 60000).toISOString().slice(0, 16)}
-                onChange={(e) => setScheduledAt(e.target.value)}
-                className="w-full px-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-white focus:outline-none focus:border-orange-500"
-              />
+          </div>
+
+          {/* When to broadcast: start now, or schedule for later */}
+          <div>
+            <label className="block text-xs font-semibold text-stone-300 mb-1.5">
+              {L('When do you want to broadcast?', 'आप प्रसारण कब करना चाहते हैं?')}
+            </label>
+            <div className="flex gap-2" role="group" aria-label={L('Broadcast timing', 'प्रसारण का समय')}>
+              <button
+                type="button"
+                aria-pressed={startMode === 'NOW'}
+                onClick={() => {
+                  setStartMode('NOW');
+                  setScheduledAt('');
+                }}
+                className={`flex-1 py-2 text-xs font-semibold rounded-xl border transition-all inline-flex items-center justify-center gap-1.5 ${
+                  startMode === 'NOW'
+                    ? 'bg-orange-700 text-white border-orange-600'
+                    : 'bg-stone-100 dark:bg-stone-950 text-stone-700 dark:text-stone-400 border-stone-300 dark:border-stone-800'
+                }`}
+              >
+                <Video className="w-3.5 h-3.5" /> {L('Go Live Now', 'अभी लाइव जाएँ')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={startMode === 'LATER'}
+                onClick={() => setStartMode('LATER')}
+                className={`flex-1 py-2 text-xs font-semibold rounded-xl border transition-all inline-flex items-center justify-center gap-1.5 ${
+                  startMode === 'LATER'
+                    ? 'bg-orange-700 text-white border-orange-600'
+                    : 'bg-stone-100 dark:bg-stone-950 text-stone-700 dark:text-stone-400 border-stone-300 dark:border-stone-800'
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5" /> {L('Schedule for Later', 'बाद के लिए निर्धारित करें')}
+              </button>
             </div>
+            {startMode === 'LATER' && (
+              <div className="mt-3">
+                <label className="block text-xs font-semibold text-stone-300 mb-1.5">
+                  {L('Date & Time *', 'तिथि और समय *')}
+                </label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={scheduledAt}
+                  min={toLocalDatetimeInput(new Date(Date.now() + 60000))}
+                  onChange={(e) => setScheduledAt(e.target.value)}
+                  className="w-full px-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-white focus:outline-none focus:border-orange-500"
+                />
+                <p className="mt-1.5 text-[11px] text-stone-400">
+                  {visibility === 'PRIVATE'
+                    ? L(
+                        'Only devotees with your private link can join (hidden from the public Schedule page). You can copy the invite link and go live from My Streams when it is time.',
+                        'केवल आपके निजी लिंक वाले भक्त ही जुड़ सकेंगे (यह सार्वजनिक शेड्यूल पेज पर नहीं दिखेगा)। समय होने पर आप मेरे प्रसारण से लिंक कॉपी कर स्टूडियो खोल सकते हैं।',
+                      )
+                    : L(
+                        'Devotees will see this on the Schedule page. You can open the studio and go live from My Streams when it is time.',
+                        'भक्त इसे शेड्यूल पेज पर देखेंगे। समय होने पर आप मेरे प्रसारण से स्टूडियो खोलकर लाइव जा सकते हैं।',
+                      )}
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Private Link Controls (B-16) */}
@@ -479,11 +544,15 @@ export default function CreateStreamPage() {
             disabled={loading || isViewerRole}
             className="w-full mt-4 py-3.5 bg-gold hover:bg-gold-deep text-obsidian font-bold rounded-full text-xs sm:text-sm shadow-xl shadow-gold/20 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
           >
-            <DiyaIcon size={18} />
+            {startMode === 'LATER' ? <Calendar className="w-[18px] h-[18px]" /> : <DiyaIcon size={18} />}
             <span>
-              {loading
-                ? L('Entering Studio...', 'स्टूडियो में प्रवेश हो रहा है...')
-                : L('Proceed to Camera & Mic Studio Preview', 'कैमरा व माइक स्टूडियो पूर्वावलोकन पर जाएँ')}
+              {startMode === 'LATER'
+                ? loading
+                  ? L('Scheduling...', 'निर्धारित हो रहा है...')
+                  : L('Schedule Broadcast', 'प्रसारण निर्धारित करें')
+                : loading
+                  ? L('Entering Studio...', 'स्टूडियो में प्रवेश हो रहा है...')
+                  : L('Proceed to Camera & Mic Studio Preview', 'कैमरा व माइक स्टूडियो पूर्वावलोकन पर जाएँ')}
             </span>
           </button>
         </form>

@@ -34,7 +34,9 @@ export class RedisIoAdapter extends IoAdapter {
         lazyConnect: true,
         enableOfflineQueue: false,
         maxRetriesPerRequest: 1,
-        retryStrategy: (times: number) => (times <= 3 ? times * 500 : null),
+        // Never give up: a short Redis outage must not leave chat / viewer counts un-synced between nodes until
+        // the next restart. (Startup is still bounded by the 5 s connect timeout below, which disconnects.)
+        retryStrategy: (times: number) => Math.min(times * 500, 5000),
       });
       sub = pub.duplicate();
 

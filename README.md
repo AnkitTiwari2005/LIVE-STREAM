@@ -439,7 +439,7 @@ cd ../frontend && node tests/i18n-and-chart.test.js
 3. **Configure Environment Variables**:
    Provide production values for `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `LIVEKIT_*`, `JWT_*`, `ENCRYPTION_MASTER_KEY`, `RAZORPAY_*`, and `BREVO_*`.
 4. **Deploy Database Migrations**:
-   Run `npx prisma migrate deploy` to apply all schema updates to your production PostgreSQL database.
+   Run `npx prisma migrate deploy` (with `DATABASE_URL_UNPOOLED` set — `schema.prisma` uses it as `directUrl`) to apply all schema updates to your production PostgreSQL database. **Do this BEFORE switching traffic to a build with schema changes**: new code on an un-migrated database fails queries touching new columns. Check startup logs for `DATABASE MIGRATIONS PENDING` (and set `STRICT_MIGRATION_READINESS=true` if your orchestrator wants `/api/v1/health/ready` to return `503` until migrated).
 5. **Persistent Upload & KYC Storage**:
    Under Hostinger's immutable `hbuilds/versions/<uuid>/nodejs` directory layout, `StorageService` and `main.ts` ([`storage-paths.util.ts`](backend/src/common/storage-paths.util.ts)) automatically resolve public uploads and private KYC documents to `<domain-root>/persistent-storage/{uploads,kyc}` outside versioned build folders so user uploads survive future deploys. Check startup logs for `Serving public uploads from .../persistent-storage/uploads` (or set `STORAGE_ROOT` explicitly to override).
 

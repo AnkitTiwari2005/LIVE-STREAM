@@ -21,6 +21,8 @@ import { isDevMode, isProductionLike } from './common/runtime-mode';
 import { isAllowedSocketOrigin } from './modules/chat/chat.gateway';
 import { ensureWritableStorageDir, resolveStorageDirs } from './common/storage-paths.util';
 import { RedisIoAdapter } from './common/redis/redis-io.adapter';
+import { findPendingMigrations } from './common/migration-check';
+import { PrismaService } from './database/prisma.service';
 
 const bootstrapLogger = new Logger('Bootstrap');
 
@@ -512,6 +514,17 @@ Sacred Live Pooja, Aarti Darshan & Vedic Astrology Streaming Platform
     // Note: Do NOT pass a hostname string like '0.0.0.0' or 'localhost' here.
     // Phusion Passenger / LiteSpeed reverse port binding requires server.listen(port)
     // without host arguments so Passenger's internal Unix socket interceptor can bind cleanly.
+    try {
+      const pending = await findPendingMigrations(app.get(PrismaService));
+      if (pending && pending.length > 0) {
+        logger.error(
+          `DATABASE MIGRATIONS PENDING (${pending.join(', ')}). Run \`npx prisma migrate deploy\` (with DATABASE_URL_UNPOOLED set) ` +
+            'and restart - until then queries that use the new columns may fail.',
+        );
+      }
+    } catch {
+      /* never block startup on this advisory check */
+    }
     await app.listen(port);
     logger.log(`API Server successfully running on port/socket [${port}] with prefix /api/v1 (OpenAPI docs at /api/docs)`);
   } catch (listenErr: any) {

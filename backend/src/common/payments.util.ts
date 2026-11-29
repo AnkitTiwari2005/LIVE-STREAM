@@ -22,8 +22,25 @@ export function razorpaySignature(orderId: string, paymentId: string): string {
   return crypto.createHmac('sha256', secret).update(`${orderId}|${paymentId}`).digest('hex');
 }
 
+/** Hard cap on every outbound Razorpay call so a stalled gateway cannot hold a request open indefinitely. */
+const RAZORPAY_TIMEOUT_MS = 15_000;
+
+/** fetch() that turns a timeout / network failure into a clean 502 instead of an unhandled 500. */
+async function razorpayFetch(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(RAZORPAY_TIMEOUT_MS) });
+  } catch (err: any) {
+    const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+    throw new BadGatewayException(
+      timedOut
+        ? 'Payment gateway timed out. If money was deducted your coins will be credited automatically within a few minutes.'
+        : 'Payment gateway is unreachable. Please try again shortly.',
+    );
+  }
+}
+
 export async function createRazorpayOrder(amountPaise: number, receipt: string, notes: Record<string, any>) {
-  const res = await fetch('https://api.razorpay.com/v1/orders', {
+  const res = await razorpayFetch('https://api.razorpay.com/v1/orders', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: basicAuth() },
     body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt, notes }),
@@ -36,13 +53,21 @@ export async function createRazorpayOrder(amountPaise: number, receipt: string, 
 }
 
 export async function assertCaptured(paymentId: string, orderId: string, amountPaise: number) {
-  const res = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
+  const res = await razorpayFetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
     headers: { Authorization: basicAuth() },
   });
-  const p: any = await res.json();
+  if (!res.ok) {
+    if (res.status >= 500) {
+      throw new BadGatewayException(
+        'Payment gateway returned a temporary error. If money was deducted your coins will be credited automatically within a few minutes.',
+      );
+    }
+    throw new BadRequestException('Payment not captured or amount mismatch on gateway');
+  }
+  const p: any = await res.json().catch(() => null);
   // H-03: Removed 'authorized' — only 'captured' means Razorpay has settled funds.
   // 'authorized' means card hold only; it can still be declined at capture time.
-  if (!res.ok || p.order_id !== orderId || p.amount !== amountPaise || p.status !== 'captured') {
+  if (!p || p.order_id !== orderId || p.amount !== amountPaise || p.status !== 'captured') {
     throw new BadRequestException('Payment not captured or amount mismatch on gateway');
   }
 }

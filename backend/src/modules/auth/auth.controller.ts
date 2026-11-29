@@ -43,8 +43,8 @@ export class AuthController {
   ) {}
 
   @Public()
-  // H-09: Tight limit — 10 registration attempts per minute per IP
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  // H-09: Per-IP cap raised for shared NAT/temple Wi-Fi while per-email cap (8/min) blocks targeted spam
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Post('register')
   @ApiOperation({ summary: 'Register a new viewer account (FR-A1, FR-A2)' })
   async register(@Body() dto: RegisterDto) {
@@ -59,8 +59,8 @@ export class AuthController {
   }
 
   @Public()
-  // H-09: 10 login attempts per minute per IP prevents credential stuffing
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  // H-09: 60 login attempts/min per IP handles shared Wi-Fi; per-email cap prevents credential stuffing
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store, no-cache, must-revalidate, private')
@@ -81,8 +81,8 @@ export class AuthController {
   }
 
   @Public()
-  // H-09: 5 TOTP attempts per minute per IP (in-memory per-user limit is 5 per challenge)
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  // H-09: 20 TOTP attempts/min per IP (in-memory per-user limit enforces 5 wrong codes per 5m window)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Post('verify-totp')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store, no-cache, must-revalidate, private')
@@ -149,8 +149,8 @@ export class AuthController {
   }
 
   @Public()
-  // H-09: 5 forgot-password requests per minute per IP prevents email bombing
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  // H-09: 20 forgot-password requests/min per IP; per-email bucket caps individual reset spam at 8/min
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Post('forgot-password')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Request password reset link via email (FR-A3)' })
@@ -159,8 +159,8 @@ export class AuthController {
   }
 
   @Public()
-  // H-09: 5 reset-password attempts per minute per IP
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  // H-09: 20 reset-password attempts per minute per IP
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Post('reset-password')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reset password using token (FR-A3)' })
