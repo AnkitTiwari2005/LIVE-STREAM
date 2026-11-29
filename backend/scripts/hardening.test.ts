@@ -661,13 +661,45 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
       'ChatGateway.handleConnection accepts access_token cookie from allowed Origin',
     );
 
-    const missingOriginSock: any = makeSocket({ cookie: 'access_token=valid-cookie-jwt' });
-    await gateway.handleConnection(missingOriginSock);
+    // Socket.IO's polling handshake is a same-origin GET: browsers send NO Origin header there (verified in
+    // Chromium), so the cookie must still authenticate when Origin is absent and the request is not cross-site.
+    const sameOriginPollingSock: any = makeSocket({
+      cookie: 'access_token=valid-cookie-jwt',
+      'sec-fetch-site': 'same-origin',
+    });
+    await gateway.handleConnection(sameOriginPollingSock);
     ok(
-      !missingOriginSock.data.user &&
+      sameOriginPollingSock.data.user?.sub === 'u-ws-1' &&
         isAllowedSocketOrigin('https://paramdarshan.com') &&
         !isAllowedSocketOrigin('https://evil.example'),
-      'ChatGateway.handleConnection rejects access_token cookie when Origin is missing',
+      'ChatGateway.handleConnection accepts access_token cookie on same-origin polling handshake (no Origin header)',
+    );
+
+    const legacyPollingSock: any = makeSocket({ cookie: 'access_token=valid-cookie-jwt' });
+    await gateway.handleConnection(legacyPollingSock);
+    ok(
+      legacyPollingSock.data.user?.sub === 'u-ws-1',
+      'ChatGateway.handleConnection accepts access_token cookie when both Origin and Sec-Fetch-Site are absent',
+    );
+
+    const crossSiteNoOriginSock: any = makeSocket({
+      cookie: 'access_token=valid-cookie-jwt',
+      'sec-fetch-site': 'cross-site',
+    });
+    await gateway.handleConnection(crossSiteNoOriginSock);
+    ok(
+      !crossSiteNoOriginSock.data.user,
+      'ChatGateway.handleConnection rejects access_token cookie on cross-site request without Origin',
+    );
+
+    const sameSiteNoOriginSock: any = makeSocket({
+      cookie: 'access_token=valid-cookie-jwt',
+      'sec-fetch-site': 'same-site',
+    });
+    await gateway.handleConnection(sameSiteNoOriginSock);
+    ok(
+      !sameSiteNoOriginSock.data.user,
+      'ChatGateway.handleConnection rejects access_token cookie on same-site subdomain request without Origin',
     );
 
     const untrustedOriginSock: any = makeSocket({

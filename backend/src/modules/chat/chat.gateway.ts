@@ -100,8 +100,9 @@ function extractCookieValue(cookieHeader: string | undefined, name: string): str
 }
 
 /**
- * Browsers must come from our own origin(s). Native/server clients send no Origin header and are allowed
- * (cookie auth is strictly restricted to validated Origin headers to prevent CSWSH).
+ * Browsers must come from our own origin(s). Native/server clients and same-origin GET polling handshakes
+ * send no Origin header and are allowed (cookie auth enforces validated Origin and blocks Sec-Fetch-Site
+ * cross-site/same-site requests without Origin to prevent CSWSH).
  */
 export function isAllowedSocketOrigin(origin: string | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
   if (!origin) return true;
@@ -221,8 +222,13 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
 
   async handleConnection(client: Socket) {
     const origin = client.handshake.headers?.origin as string | undefined;
+    // Socket.IO's first (polling) handshake is a same-origin GET, and browsers do NOT send an Origin header on
+    // same-origin GETs - so a missing Origin must not drop the cookie. A cross-site request always carries
+    // Origin (validated below) or, failing that, Sec-Fetch-Site: cross-site / same-site, which we refuse.
+    const fetchSite = String(client.handshake.headers?.['sec-fetch-site'] || '').toLowerCase();
+    const crossSiteNoOrigin = !origin && (fetchSite === 'cross-site' || fetchSite === 'same-site');
     const cookieToken =
-      origin && isAllowedSocketOrigin(origin)
+      !crossSiteNoOrigin && isAllowedSocketOrigin(origin)
         ? extractCookieValue(client.handshake.headers?.cookie as string | undefined, 'access_token')
         : undefined;
     const token =
