@@ -33,8 +33,9 @@ import { OmIcon, CoinIcon, DiyaIcon, VerifiedPanditBadge } from '@/components/ic
 import { useToast } from '@/components/Toast';
 import SevaBookingModal, { BookingRecord } from '@/components/SevaBookingModal';
 import {
-  decodeJwtClaims,
   getAccountCapabilities,
+  getClientSessionUser,
+  hasClientSession,
   purgeClientSession,
   setClientSession,
 } from '@/lib/auth-session';
@@ -168,15 +169,14 @@ export default function AccountPage() {
   const loadBookings = async (userId?: string) => {
     if (typeof window === 'undefined') return;
     const uid = userId || user?.id || 'guest';
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
     let remoteRows: BookingRecord[] = [];
-    if (token) {
+    if (hasClientSession()) {
       try {
         const res = await fetch(`${apiUrl}/pooja-bookings/mine?_t=${Date.now()}`, {
           cache: 'no-store',
-          headers: { Authorization: `Bearer ${token}` },
+          credentials: 'include',
         });
         if (res.ok) {
           const parsed = await res.json();
@@ -213,13 +213,12 @@ export default function AccountPage() {
 
   const loadPanditRequests = async () => {
     if (typeof window === 'undefined') return;
-    const token = localStorage.getItem('pooja_token');
-    if (!token) return;
+    if (!hasClientSession()) return;
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     try {
       const res = await fetch(`${apiUrl}/pooja-bookings/streamer/requests?_t=${Date.now()}`, {
         cache: 'no-store',
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'include',
       });
       if (res.ok) {
         const rows = await res.json();
@@ -231,8 +230,7 @@ export default function AccountPage() {
   };
 
   const handleRespondToRequest = async (id: string, decision: 'APPROVED' | 'DECLINED') => {
-    const token = localStorage.getItem('pooja_token');
-    if (!token) return;
+    if (!hasClientSession()) return;
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     setPanditBusyId(id);
     try {
@@ -244,8 +242,8 @@ export default function AccountPage() {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
+        credentials: 'include',
         body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
@@ -280,13 +278,12 @@ export default function AccountPage() {
   };
 
   const handleDeleteBooking = async (id: string) => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('pooja_token') : null;
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
-    if (token && !id.startsWith('booking-')) {
+    if (hasClientSession() && !id.startsWith('booking-')) {
       try {
         const res = await fetch(`${apiUrl}/pooja-bookings/${encodeURIComponent(id)}`, {
           method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
+          credentials: 'include',
         });
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
@@ -310,8 +307,7 @@ export default function AccountPage() {
 
   const loadProfile = async () => {
     setLoading(true);
-    const token = typeof window !== 'undefined' ? localStorage.getItem('pooja_token') : null;
-    if (!token) {
+    if (!hasClientSession()) {
       router.push('/login');
       return;
     }
@@ -321,25 +317,18 @@ export default function AccountPage() {
       const cacheBust = Date.now();
       const res = await fetch(`${apiUrl}/auth/me?_t=${cacheBust}`, {
         cache: 'no-store',
+        credentials: 'include',
         headers: {
-          Authorization: `Bearer ${token}`,
           'Cache-Control': 'no-cache, no-store, must-revalidate',
           Pragma: 'no-cache',
         },
       });
       if (res.ok) {
         const data = await res.json();
-        // SD-SEC-2026-004: Validate verified user ID against token claims to prevent session bleed
-        const claims = decodeJwtClaims(token);
-        if (claims?.sub && data.id !== claims.sub) {
-          purgeClientSession();
-          router.push('/login');
-          return;
-        }
 
         setUser(data);
         setNameInput(data.name || '');
-        localStorage.setItem('pooja_user', JSON.stringify(data));
+        setClientSession(data);
 
         const caps = getAccountCapabilities(data);
         if (caps.isViewer) {
@@ -366,34 +355,20 @@ export default function AccountPage() {
   };
 
   useEffect(() => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('pooja_token') : null;
-    if (!token) {
+    const cachedUser = getClientSessionUser();
+    if (!hasClientSession() || !cachedUser) {
       router.push('/login');
       return;
     }
 
-    const claims = decodeJwtClaims(token);
-    const cachedUser = typeof window !== 'undefined'
-      ? JSON.parse(localStorage.getItem('pooja_user') || 'null')
-      : null;
-
-    // SD-SEC-2026-004: Only pre-hydrate role-scoped data if cached user ID matches active JWT claim!
-    if (claims?.sub && cachedUser?.id === claims.sub) {
-      setUser(cachedUser);
-      setNameInput(cachedUser.name || '');
-      const caps = getAccountCapabilities(cachedUser);
-      if (caps.isViewer) {
-        loadBookings(cachedUser.id);
-      }
-      if (caps.isApprovedPandit) {
-        loadPanditRequests();
-      }
-    } else {
-      // Stale or contaminated cache: do not render previous user data
-      localStorage.removeItem('pooja_user');
-      setUser(null);
-      setBookings([]);
-      setPanditRequests([]);
+    setUser(cachedUser);
+    setNameInput(cachedUser.name || '');
+    const caps = getAccountCapabilities(cachedUser);
+    if (caps.isViewer) {
+      loadBookings(cachedUser.id);
+    }
+    if (caps.isApprovedPandit) {
+      loadPanditRequests();
     }
 
     loadProfile();
@@ -404,15 +379,14 @@ export default function AccountPage() {
     if (!nameInput.trim()) return;
     setNameSaving(true);
     setNameMsg(null);
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     try {
       const res = await fetch(`${apiUrl}/auth/profile`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
+        credentials: 'include',
         body: JSON.stringify({ name: nameInput.trim() }),
       });
       const data = await res.json();
@@ -433,7 +407,6 @@ export default function AccountPage() {
   const handleToggleEmailNotification = async () => {
     if (!user || prefSaving) return;
     setPrefSaving(true);
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     const nextVal = user.emailNotification === false;
     try {
@@ -441,8 +414,8 @@ export default function AccountPage() {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
+        credentials: 'include',
         body: JSON.stringify({ emailNotification: nextVal }),
       });
       const data = await res.json().catch(() => ({}));
@@ -481,14 +454,12 @@ export default function AccountPage() {
     }
 
     setPwSaving(true);
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     try {
       const res = await fetch(`${apiUrl}/auth/change-password`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         credentials: 'include',
         body: JSON.stringify(
@@ -500,10 +471,10 @@ export default function AccountPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || L('Failed to change password', 'पासवर्ड बदला नहीं जा सका'));
 
-      if (data.accessToken && data.user) {
+      if (data.user) {
         const nextUser = { ...data.user, isLastAdmin: user?.isLastAdmin ?? false };
         setUser(nextUser);
-        setClientSession(nextUser, data.accessToken);
+        setClientSession(nextUser);
       }
       setCurrentPassword('');
       setNewPassword('');
@@ -553,20 +524,18 @@ export default function AccountPage() {
     if (logoutAllLoading) return;
     setLogoutAllLoading(true);
     setLogoutAllMsg(null);
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     try {
       const res = await fetch(`${apiUrl}/auth/logout-all`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
         credentials: 'include',
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || L('Failed to revoke other sessions', 'अन्य सत्र रद्द नहीं किए जा सके'));
-      if (data.accessToken && data.user) {
+      if (data.user) {
         const nextUser = { ...data.user, isLastAdmin: user?.isLastAdmin ?? false };
         setUser(nextUser);
-        setClientSession(nextUser, data.accessToken);
+        setClientSession(nextUser);
       }
       setLogoutAllMsg(
         data.message ||
@@ -585,12 +554,11 @@ export default function AccountPage() {
 
   const handleResendVerify = async () => {
     setVerifyMsg(null);
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     try {
       const res = await fetch(`${apiUrl}/auth/resend-verification`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'include',
       });
       const data = await res.json();
       setVerifyMsg(data.message || L('Verification link sent!', 'सत्यापन लिंक भेज दिया गया!'));
@@ -603,15 +571,14 @@ export default function AccountPage() {
     setTwoFaError(null);
     setTwoFaSuccess(null);
     setTwoFaLoading(true);
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     try {
       const res = await fetch(`${apiUrl}/auth/setup-2fa`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
+        credentials: 'include',
         body: JSON.stringify({}),
       });
       const data = await res.json();
@@ -629,15 +596,14 @@ export default function AccountPage() {
     setTwoFaError(null);
     setTwoFaSuccess(null);
     setTwoFaLoading(true);
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     try {
       const res = await fetch(`${apiUrl}/auth/setup-2fa`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
+        credentials: 'include',
         body: JSON.stringify({ currentToken: rotateCurrentToken.trim() }),
       });
       const data = await res.json();
@@ -662,15 +628,14 @@ export default function AccountPage() {
     setTwoFaError(null);
     setTwoFaSuccess(null);
     setTwoFaLoading(true);
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     try {
       const res = await fetch(`${apiUrl}/auth/disable-2fa`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
+        credentials: 'include',
         body: JSON.stringify(
           user?.hasPassword === false
             ? { token: disable2faToken.trim() }
@@ -696,15 +661,14 @@ export default function AccountPage() {
     e.preventDefault();
     setTwoFaError(null);
     setTwoFaLoading(true);
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     try {
       const res = await fetch(`${apiUrl}/auth/confirm-2fa`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
+        credentials: 'include',
         body: JSON.stringify({ token: totpInput }),
       });
       const data = await res.json();
@@ -737,14 +701,12 @@ export default function AccountPage() {
       return;
     }
     setDeleteLoading(true);
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     try {
       const res = await fetch(`${apiUrl}/auth/delete-account`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         credentials: 'include',
         body: JSON.stringify(user?.hasPassword === false ? {} : { password: deletePassword }),

@@ -6,7 +6,7 @@ import { Send, Pin, Trash2, VolumeX, ShieldAlert, Sparkles, Flag, UserX } from '
 import { OmIcon, DiyaIcon, PranamIcon, CoinIcon } from '@/components/icons/SpiritualIcons';
 import { KickedScreen } from '@/components/KickedScreen';
 import { KickViewerModal } from '@/components/KickViewerModal';
-import { decodeJwtClaims } from '@/lib/auth-session';
+import { getClientSessionUser, hasClientSession } from '@/lib/auth-session';
 import { useLang } from '@/lib/i18n/context';
 
 interface ChatMessage {
@@ -48,23 +48,7 @@ export function ChatWidget({ socket, streamId, isStreamer, currentUser, sessionI
     if (currentUser) {
       setActiveUser(currentUser);
     } else if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('pooja_user');
-      const token = localStorage.getItem('pooja_token');
-      const claims = decodeJwtClaims(token);
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored);
-          if (!claims?.sub || parsed.id === claims.sub) {
-            setActiveUser(parsed);
-          } else {
-            setActiveUser(null);
-          }
-        } catch {
-          setActiveUser(null);
-        }
-      } else {
-        setActiveUser(null);
-      }
+      setActiveUser(getClientSessionUser());
     }
   }, [currentUser]);
 
@@ -191,19 +175,7 @@ export function ChatWidget({ socket, streamId, isStreamer, currentUser, sessionI
     const trimmed = input.trim();
     if (!trimmed) return;
 
-    const storedUser = typeof window !== 'undefined' ? localStorage.getItem('pooja_user') : null;
-    const storedToken = typeof window !== 'undefined' ? localStorage.getItem('pooja_token') : null;
-    const claims = decodeJwtClaims(storedToken);
-
-    let resolvedUser = currentUser;
-    if (!resolvedUser && storedUser) {
-      try {
-        const parsed = JSON.parse(storedUser);
-        if (!claims?.sub || parsed.id === claims.sub) {
-          resolvedUser = parsed;
-        }
-      } catch {}
-    }
+    const resolvedUser = currentUser || getClientSessionUser();
 
     // G8: allow guests with sessionId to send without being logged in
     if (!resolvedUser && !sessionId) {
@@ -225,7 +197,6 @@ export function ChatWidget({ socket, streamId, isStreamer, currentUser, sessionI
       streamId,
       message: trimmed,
       guestName: resolvedUser?.name || L('Devotee', 'भक्त'),
-      token: storedToken,
     });
 
     setInput('');
@@ -253,8 +224,7 @@ export function ChatWidget({ socket, streamId, isStreamer, currentUser, sessionI
   };
 
   const handleReportMessage = async (msg: ChatMessage) => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('pooja_token') : null;
-    if (!token) {
+    if (typeof window === 'undefined' || !hasClientSession()) {
       setErrorBanner(L('Please sign in to report a message', 'संदेश की रिपोर्ट करने के लिए कृपया साइन इन करें'));
       setTimeout(() => setErrorBanner(null), 3000);
       return;
@@ -267,9 +237,9 @@ export function ChatWidget({ socket, streamId, isStreamer, currentUser, sessionI
       const isRealUserId = UUID_PATTERN.test(msg.user?.id || '');
       const res = await fetch(`${apiUrl}/reports`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           targetType: 'CHAT_MESSAGE',

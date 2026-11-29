@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "./dist-seed"
+  },
+  "include": [
+    "prisma/seed.ts",
+    "prisma/seed-wallet.ts",
+    "prisma/seed-verified-pandits.ts",
+    "prisma/reseed-accounts.ts",
+    "prisma/reseed-guard.ts",
+    "src/common/config/economy.constants.ts"
+  ],
+  "exclude": ["node_modules", "dist", "dist-seed"]
+}

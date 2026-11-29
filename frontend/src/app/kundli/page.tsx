@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { DiyaIcon, OmIcon } from '@/components/icons/SpiritualIcons';
 import { apiFetch } from '@/lib/api';
-import { isJwtTokenExpired, purgeClientSession } from '@/lib/auth-session';
+import { isJwtTokenExpired, hasClientSession, purgeClientSession } from '@/lib/auth-session';
 import { formatDegree, todayLocal } from './kundli-utils';
 import { useLang } from '@/lib/i18n/context';
 import {
@@ -173,8 +173,7 @@ export default function KundliPage() {
   // Check auth and initial query params
   useEffect(() => {
     try {
-      const token = localStorage.getItem('pooja_token');
-      setAuth(token && !isJwtTokenExpired(token) ? 'in' : 'out');
+      setAuth(hasClientSession() ? 'in' : 'out');
     } catch {
       setAuth('out');
     }

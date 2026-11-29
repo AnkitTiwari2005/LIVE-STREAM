@@ -11,6 +11,7 @@ import {
   syncLocalWalletBalance,
 } from '@/lib/economy';
 import { useLang } from '@/lib/i18n/context';
+import { hasClientSession } from '@/lib/auth-session';
 
 interface CoinTopupModalProps {
   isOpen: boolean;
@@ -91,10 +92,9 @@ export function CoinTopupModal({ isOpen, onClose, onSuccess, initialSku }: CoinT
   const handlePurchase = async () => {
     setLoading(true);
     setError(null);
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
-    if (!token) {
+    if (!hasClientSession()) {
       window.location.href = '/login';
       return;
     }
@@ -103,9 +103,9 @@ export function CoinTopupModal({ isOpen, onClose, onSuccess, initialSku }: CoinT
       // 1. Create topup order
       const res = await fetch(`${apiUrl}/wallet/topup/create-order`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ packageSku: selectedSku }),
       });
@@ -157,15 +157,14 @@ export function CoinTopupModal({ isOpen, onClose, onSuccess, initialSku }: CoinT
   };
 
   const verifyPayment = async (orderId: string, paymentId: string, signature?: string) => {
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
     try {
       const res = await fetch(`${apiUrl}/wallet/topup/verify`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ orderId, paymentId, signature }),
       });

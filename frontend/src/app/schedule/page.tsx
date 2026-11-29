@@ -17,6 +17,7 @@ import SevaBookingModal from '@/components/SevaBookingModal';
 import { useToast } from '@/components/Toast';
 import { useLang } from '@/lib/i18n/context';
 import { formatLocaleDateTime, translateCategoryLabel } from '@/lib/i18n/format';
+import { hasClientSession } from '@/lib/auth-session';
 
 interface StreamItem {
   id: string;
@@ -77,8 +78,7 @@ export default function SchedulePage() {
   }, []);
 
   const handleRemindMe = async (streamId: string) => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('pooja_token') : null;
-    if (!token) {
+    if (typeof window === 'undefined' || !hasClientSession()) {
       toast.info(t('Please sign in to set email reminders.', 'ईमेल रिमाइंडर सेट करने के लिए कृपया साइन इन करें।'));
       window.location.href = '/login?redirect=/schedule';
       return;
@@ -88,7 +88,7 @@ export default function SchedulePage() {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
       const res = await fetch(`${apiUrl}/notifications/remind/${streamId}`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'include',
       });
       // H-07: Added res.ok check — previously the UI always showed success even on 500 errors
       if (!res.ok) {

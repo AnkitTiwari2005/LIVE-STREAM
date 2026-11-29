@@ -153,10 +153,9 @@ export default function JoinPrivateStreamClient() {
   useEffect(() => {
     if (!streamId) return;
 
-    const storedToken = localStorage.getItem('pooja_token');
     const socketUrl = process.env.NEXT_PUBLIC_API_URL?.replace('/api/v1', '') || '';
     const socketInstance = io(socketUrl, {
-      auth: { token: storedToken, sessionId },
+      auth: { sessionId },
       withCredentials: true,
     });
     setSocket(socketInstance);
@@ -202,14 +201,11 @@ export default function JoinPrivateStreamClient() {
     setLoading(true);
 
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
-    const storedToken = localStorage.getItem('pooja_token');
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (storedToken) headers.Authorization = `Bearer ${storedToken}`;
 
     try {
       const res = await fetch(`${apiUrl}/private-links/claim/${tokenSlug}`, {
         method: 'POST',
-        headers,
+        headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
           password: password || undefined,

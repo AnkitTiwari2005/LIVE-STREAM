@@ -28,7 +28,7 @@ import { ChatWidget } from '@/components/ChatWidget';
 import { WhatsAppShareModal } from '@/components/WhatsAppShareModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { apiFetch } from '@/lib/api';
-import { decodeJwtClaims, purgeClientSession } from '@/lib/auth-session';
+import { getClientSessionUser, hasClientSession, purgeClientSession } from '@/lib/auth-session';
 import { useToast } from '@/components/Toast';
 import { useLang } from '@/lib/i18n/context';
 import { formatCoins } from '@/lib/i18n/format';
@@ -164,28 +164,12 @@ export default function StudioClient() {
     setStreamCoins(null);
     setLastDelta(null);
 
-    const storedUser = localStorage.getItem('pooja_user');
-    const storedToken = localStorage.getItem('pooja_token');
-    if (!storedToken) {
+    const parsedUser = getClientSessionUser();
+    if (!hasClientSession() || !parsedUser) {
       router.push('/login');
       return;
     }
-
-    const claims = decodeJwtClaims(storedToken);
-    if (storedUser) {
-      try {
-        const parsed = JSON.parse(storedUser);
-        if (!claims?.sub || parsed.id === claims.sub) {
-          setCurrentUser(parsed);
-        } else {
-          // Contaminated session: drop immediately
-          localStorage.removeItem('pooja_user');
-          setCurrentUser(null);
-        }
-      } catch {
-        setCurrentUser(null);
-      }
-    }
+    setCurrentUser(parsedUser);
 
     let isDisposed = false;
 
@@ -206,8 +190,13 @@ export default function StudioClient() {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
       try {
         const res = await fetch(`${apiUrl}/streams/${streamId}`, {
-          headers: { Authorization: `Bearer ${storedToken}` },
+          credentials: 'include',
         });
+        if (res.status === 401) {
+          purgeClientSession();
+          router.push('/login');
+          return;
+        }
         const data = await res.json();
         if (!res.ok) throw new Error(data.message || L('Stream not found', 'प्रसारण नहीं मिला'));
         if (!isDisposed) {
@@ -223,8 +212,8 @@ export default function StudioClient() {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              Authorization: `Bearer ${storedToken}`,
             },
+            credentials: 'include',
             body: JSON.stringify({ streamId }),
           });
           if (linkRes.ok) {
@@ -243,7 +232,6 @@ export default function StudioClient() {
     // Socket.io chat & private live streamer earnings listener
     const socketUrl = process.env.NEXT_PUBLIC_API_URL?.replace('/api/v1', '') || '';
     const socketInstance = io(socketUrl, {
-      auth: { token: storedToken },
       withCredentials: true,
     });
     setSocket(socketInstance);
@@ -494,7 +482,6 @@ export default function StudioClient() {
     setActiveConflict(false);
     setLoading(true);
 
-    const storedToken = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
     try {
@@ -502,8 +489,8 @@ export default function StudioClient() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${storedToken}`,
         },
+        credentials: 'include',
         body: JSON.stringify({ forceEndPrevious }),
       });
 

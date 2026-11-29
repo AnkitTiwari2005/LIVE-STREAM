@@ -27,7 +27,7 @@ import {
 } from '@/components/icons/SpiritualIcons';
 import { SpecialPanditBadge } from '@/components/SpecialPanditBadge';
 import { useToast } from '@/components/Toast';
-import { decodeJwtClaims } from '@/lib/auth-session';
+import { getClientSessionUser } from '@/lib/auth-session';
 import {
   COMPREHENSIVE_POOJA_CATALOG,
   PANDIT_PRICING_CATALOG,
@@ -217,18 +217,10 @@ function SevaBookingFlow({
   useEffect(() => {
     if (typeof window !== 'undefined') {
       try {
-        const stored = localStorage.getItem('pooja_user');
-        const storedToken = localStorage.getItem('pooja_token');
-        const claims = decodeJwtClaims(storedToken);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (!claims?.sub || parsed.id === claims.sub) {
-            setUser(parsed);
-            setDevoteeName(parsed.name || parsed.fullName || parsed.email?.split('@')[0] || '');
-          } else {
-            setUser(null);
-            setDevoteeName('');
-          }
+        const parsed = getClientSessionUser();
+        if (parsed) {
+          setUser(parsed);
+          setDevoteeName(parsed.name || parsed.fullName || parsed.email?.split('@')[0] || '');
         } else {
           setUser(null);
         }
@@ -300,14 +292,12 @@ function SevaBookingFlow({
     }
 
     if (BOOKINGS_ENABLED) {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('pooja_token') : null;
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
       try {
         const res = await fetch(`${apiUrl}/pooja-bookings`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
           credentials: 'include',
           body: JSON.stringify({

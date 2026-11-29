@@ -82,9 +82,26 @@ class InMemoryChatCache {
   }
 }
 
+function extractCookieValue(cookieHeader: string | undefined, name: string): string | undefined {
+  if (!cookieHeader) return undefined;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    if (part.slice(0, idx).trim() === name) {
+      const raw = part.slice(idx + 1).trim();
+      try {
+        return decodeURIComponent(raw);
+      } catch {
+        return raw;
+      }
+    }
+  }
+  return undefined;
+}
+
 /**
  * Browsers must come from our own origin(s). Native/server clients send no Origin header and are allowed
- * (auth is the explicit handshake token, never cookies, so there is no cross-site hijack path either way).
+ * (cookie auth is strictly restricted to validated Origin headers to prevent CSWSH).
  */
 export function isAllowedSocketOrigin(origin: string | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
   if (!origin) return true;
@@ -203,9 +220,15 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
   }
 
   async handleConnection(client: Socket) {
+    const origin = client.handshake.headers?.origin as string | undefined;
+    const cookieToken =
+      origin && isAllowedSocketOrigin(origin)
+        ? extractCookieValue(client.handshake.headers?.cookie as string | undefined, 'access_token')
+        : undefined;
     const token =
       client.handshake.auth?.token ||
-      (client.handshake.headers?.authorization as string)?.replace('Bearer ', '');
+      (client.handshake.headers?.authorization as string)?.replace('Bearer ', '') ||
+      cookieToken;
     client.data.user = await this.resolveVerifiedSocketUser(token);
     client.data.joinedStreams = new Set<string>();
     client.data.sessionIds = {} as Record<string, string>;

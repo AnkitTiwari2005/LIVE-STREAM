@@ -13,6 +13,7 @@ import {
   PranamIcon,
 } from '@/components/icons/SpiritualIcons';
 import { apiFetch } from '@/lib/api';
+import { hasClientSession } from '@/lib/auth-session';
 import {
   MIN_DAKSHINA_COINS,
   MAX_DAKSHINA_COINS,
@@ -91,10 +92,10 @@ export const DakshinaModal: React.FC<DakshinaModalProps> = ({
     setError(null);
     idempotencyKeyRef.current = createIdempotencyKey();
 
-    const token = typeof window !== 'undefined' ? localStorage.getItem('pooja_token') : null;
-    setHasToken(Boolean(token));
+    const loggedIn = typeof window !== 'undefined' && hasClientSession();
+    setHasToken(loggedIn);
 
-    if (!token) return;
+    if (!loggedIn) return;
 
     apiFetch<any>('/wallet/balance')
       .then((data) => {
@@ -130,8 +131,7 @@ export const DakshinaModal: React.FC<DakshinaModalProps> = ({
       return;
     }
 
-    const token = typeof window !== 'undefined' ? localStorage.getItem('pooja_token') : null;
-    if (!token) {
+    if (typeof window === 'undefined' || !hasClientSession()) {
       setHasToken(false);
       setError(L('Please sign in to offer Sacred Dakshina from your coin wallet.', 'अपने कॉइन वॉलेट से पवित्र दक्षिणा अर्पित करने के लिए कृपया साइन इन करें।'));
       return;

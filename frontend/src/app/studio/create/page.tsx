@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Video, Calendar, AlertCircle, LogIn, Sparkles, UserCheck, Lock } from 'lucide-react';
 import { OmIcon, DiyaIcon, PranamIcon } from '@/components/icons/SpiritualIcons';
-import { decodeJwtClaims, purgeClientSession } from '@/lib/auth-session';
+import { getClientSessionUser, hasClientSession, purgeClientSession } from '@/lib/auth-session';
 import { useLang } from '@/lib/i18n/context';
 import { translateCategoryLabel } from '@/lib/i18n/format';
 
@@ -33,10 +33,8 @@ export default function CreateStreamPage() {
   useEffect(() => {
     // Check logged in user state
     if (typeof window !== 'undefined') {
-      const storedUser = localStorage.getItem('pooja_user');
-      const storedToken = localStorage.getItem('pooja_token');
-
-      if (!storedToken) {
+      const parsedUser = getClientSessionUser();
+      if (!hasClientSession() || !parsedUser) {
         setNeedsSignIn(true);
         setError(
           L(
@@ -47,30 +45,24 @@ export default function CreateStreamPage() {
         return;
       }
 
-      const claims = decodeJwtClaims(storedToken);
-      if (storedUser) {
-        try {
-          const parsed = JSON.parse(storedUser);
-          if (!claims?.sub || parsed.id === claims.sub) {
-            setCurrentUser(parsed);
-            if (parsed.role === 'VIEWER') {
-              setIsViewerRole(true);
-            }
-          } else {
-            localStorage.removeItem('pooja_user');
-          }
-        } catch {}
+      setCurrentUser(parsedUser);
+      if (parsedUser.role === 'VIEWER') {
+        setIsViewerRole(true);
       }
     }
 
     async function checkActiveLiveStream() {
-      const storedToken = localStorage.getItem('pooja_token');
-      if (!storedToken) return;
+      if (!hasClientSession()) return;
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
       try {
         const res = await fetch(`${apiUrl}/streams/streamer/active-live`, {
-          headers: { Authorization: `Bearer ${storedToken}` },
+          credentials: 'include',
         });
+        if (res.status === 401) {
+          purgeClientSession();
+          setNeedsSignIn(true);
+          return;
+        }
         if (res.ok) {
           const data = await res.json();
           if (data && data.id) {
@@ -99,14 +91,16 @@ export default function CreateStreamPage() {
 
   const handleEndActiveLive = async () => {
     setEndingActive(true);
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     try {
       const res = await fetch(`${apiUrl}/streams/streamer/end-all-active`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'include',
       });
-      if (res.ok) {
+      if (res.status === 401) {
+        purgeClientSession();
+        setNeedsSignIn(true);
+      } else if (res.ok) {
         setActiveLiveStream(null);
       }
     } catch {}
@@ -130,8 +124,7 @@ export default function CreateStreamPage() {
 
     setLoading(true);
 
-    const token = localStorage.getItem('pooja_token');
-    if (!token) {
+    if (!hasClientSession()) {
       router.push('/login?redirect=/studio/create');
       return;
     }
@@ -142,7 +135,6 @@ export default function CreateStreamPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         credentials: 'include',
         body: JSON.stringify({
@@ -158,6 +150,7 @@ export default function CreateStreamPage() {
       const data = await res.json();
       if (!res.ok) {
         if (res.status === 401) {
+          purgeClientSession();
           setNeedsSignIn(true);
           setError(L('Your session has expired. Please sign in again.', 'आपका सत्र समाप्त हो गया है। कृपया पुनः साइन इन करें।'));
           return;
@@ -180,8 +173,8 @@ export default function CreateStreamPage() {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
           },
+          credentials: 'include',
           body: JSON.stringify({
             streamId: data.id,
             password: privatePassword.trim() || undefined,

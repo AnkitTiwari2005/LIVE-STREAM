@@ -6,8 +6,8 @@ import { useRouter } from 'next/navigation';
 import { Lock, Mail, User, ShieldAlert, CheckCircle2, Sparkles } from 'lucide-react';
 import { OmIcon, CoinIcon, PranamIcon } from '@/components/icons/SpiritualIcons';
 
-import { getSafeRedirect } from '@/lib/api';
-import { isJwtTokenExpired } from '@/lib/auth-session';
+import { apiRawFetch, getSafeRedirect } from '@/lib/api';
+import { hasClientSession, purgeClientSession } from '@/lib/auth-session';
 import { useLang } from '@/lib/i18n/context';
 
 export default function RegisterPage() {
@@ -25,19 +25,27 @@ export default function RegisterPage() {
 
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
-      // Skip the form only for a token that is still valid; an expired one must reach the form
-      // (and its "session expired" notice) instead of bouncing through /account.
-      const token = localStorage.getItem('pooja_token');
-      if (token && !isJwtTokenExpired(token)) {
-        const target = getSafeRedirect(new URLSearchParams(window.location.search).get('redirect'));
-        router.replace(target || '/account');
-        return;
-      }
+      let active = true;
       const params = new URLSearchParams(window.location.search);
       const safe = getSafeRedirect(params.get('redirect'));
       if (safe) {
         setRedirectUrl(safe);
       }
+      if (hasClientSession()) {
+        apiRawFetch('/auth/me')
+          .then((res) => {
+            if (!active) return;
+            if (res.ok) {
+              router.replace(safe || '/account');
+            } else if (res.status === 401) {
+              purgeClientSession();
+            }
+          })
+          .catch(() => {});
+      }
+      return () => {
+        active = false;
+      };
     }
   }, [router]);
 

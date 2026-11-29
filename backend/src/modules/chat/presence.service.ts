@@ -108,7 +108,8 @@ export class PresenceService implements OnModuleDestroy {
           try {
             const payload = JSON.parse(msg);
             if (payload?.streamId && typeof payload.count === 'number') {
-              this.emitCount(payload.streamId, payload.count);
+              // Emit only to this API node's local sockets so RedisIoAdapter does not re-fanout N+1 times
+              this.emitCount(payload.streamId, payload.count, true);
             }
           } catch {
             // malformed message — ignore
@@ -305,30 +306,34 @@ export class PresenceService implements OnModuleDestroy {
 
   /**
    * Throttled broadcast — at most 1 `stream:viewer_count` event per second per stream.
-   * Also publishes to Redis channel so worker process can trigger the api's subscriber.
+   * When running in headless worker (no Socket.IO server), publishes to Redis channel
+   * so API instances relay to their connected clients; when running in API, emits directly
+   * (synced cluster-wide via RedisIoAdapter).
    */
   broadcastCount(streamId: string, count?: number) {
     if (this.throttleTimers.has(streamId)) return;
     const timer = setTimeout(async () => {
       this.throttleTimers.delete(streamId);
       const finalCount = count !== undefined ? count : await this.getCount(streamId);
+      if (this.gateway?.server) {
+        this.emitCount(streamId, finalCount, false);
+        return;
+      }
       const payload = JSON.stringify({ streamId, count: finalCount });
-      // Notify cross-process subscriber (worker→api relay)
       try {
         if (this.isRedisReady() && this.redis) {
           await this.redis.publish('shubh:presence:count', payload);
         }
       } catch {}
-      // Direct emit if gateway is available in this process
-      this.emitCount(streamId, finalCount);
     }, 1000);
     this.throttleTimers.set(streamId, timer);
   }
 
   /** Immediately emit count over Socket.IO (called in api process only) */
-  private emitCount(streamId: string, count: number) {
+  private emitCount(streamId: string, count: number, localOnly = false) {
     if (this.gateway?.server) {
-      this.gateway.server
+      const emitter = localOnly && this.gateway.server.local ? this.gateway.server.local : this.gateway.server;
+      emitter
         .to(`stream:${streamId}`)
         .emit('stream:viewer_count', { streamId, count });
     }

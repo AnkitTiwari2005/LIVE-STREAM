@@ -41,7 +41,7 @@ import { CoinTopupModal } from '@/components/CoinTopupModal';
 import SevaBookingModal from '@/components/SevaBookingModal';
 import { useToast } from '@/components/Toast';
 import { STARTER_PRICE_INR } from '@/lib/economy';
-import { decodeJwtClaims } from '@/lib/auth-session';
+import { getClientSessionUser, hasClientSession } from '@/lib/auth-session';
 import { useLang } from '@/lib/i18n/context';
 import {
   formatExperienceLabel,
@@ -399,23 +399,7 @@ export default function HomePage() {
 
   useEffect(() => {
     const syncUser = () => {
-      const stored = localStorage.getItem('pooja_user');
-      const token = localStorage.getItem('pooja_token');
-      const claims = decodeJwtClaims(token);
-      if (stored && token) {
-        try {
-          const parsed = JSON.parse(stored);
-          if (!claims?.sub || parsed.id === claims.sub) {
-            setUser(parsed);
-          } else {
-            setUser(null);
-          }
-        } catch {
-          setUser(null);
-        }
-      } else {
-        setUser(null);
-      }
+      setUser(getClientSessionUser());
     };
 
     syncUser();
@@ -521,8 +505,7 @@ export default function HomePage() {
   const upcomingStreams = streams.filter((s) => s.status === 'SCHEDULED');
 
   const handleRemindMe = async (streamId: string) => {
-    const token = localStorage.getItem('pooja_token');
-    if (!token) {
+    if (!hasClientSession()) {
       toast.info(L('Please sign in to set email reminders.', 'ईमेल रिमाइंडर सेट करने के लिए कृपया साइन इन करें।'));
       window.location.href = '/login';
       return;
@@ -531,7 +514,7 @@ export default function HomePage() {
     try {
       const res = await fetch(`${apiUrl}/notifications/remind/${streamId}`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'include',
       });
       const data = await res.json();
       toast.success(data.message || L('Email reminder scheduled successfully!', 'ईमेल रिमाइंडर सफलतापूर्वक सेट हो गया!'));

@@ -626,6 +626,61 @@ async function runTestSuite() {
       }
       recordTest('ChatGateway', 'chat:mute records ModerationAction with real targetUserId (G6/G7)', uuidError === null, uuidError ? uuidError.message : undefined);
     }
+
+    // -------------------------------------------------------------------------
+    // 11. Pandit Payout Settlement & Payout-Gated Account Deletion (Admin #2/#3)
+    // -------------------------------------------------------------------------
+    console.log('\n📌 11. PANDIT PAYOUT SETTLEMENT & ACCOUNT DELETION APPROVAL');
+    {
+      await prisma.streamerEarning.create({
+        data: {
+          streamerId: streamerUserId,
+          streamId: testStreamId,
+          coins: 150,
+          source: 'DAKSHINA',
+          referenceId: `e2e_earn_${timestamp}`,
+          idempotencyKey: `e2e_earn_key_${timestamp}`,
+        },
+      });
+
+      const payoutRes = await request(httpServer)
+        .post('/api/v1/admin/payouts')
+        .set('Authorization', `Bearer ${adminAccessToken}`)
+        .send({
+          streamerId: streamerUserId,
+          coins: 150,
+          periodTo: new Date().toISOString(),
+          method: 'UPI',
+          reference: `UTR-E2E-${timestamp}`,
+        });
+      recordTest(
+        'AdminPayouts',
+        'POST /api/v1/admin/payouts records payout settlement cleanly ($executeRaw lock)',
+        payoutRes.status === 201 && payoutRes.body?.coins === 150 && payoutRes.body?.dueCoinsAfter === 0,
+        payoutRes.body,
+      );
+
+      const panditDelReqRes = await request(httpServer)
+        .post('/api/v1/auth/delete-account')
+        .set('Authorization', `Bearer ${streamerAccessToken}`)
+        .send({ password: testPassword });
+      recordTest(
+        'AdminDeletion',
+        'POST /api/v1/auth/delete-account queues pending deletion for pandit',
+        panditDelReqRes.status === 200 && panditDelReqRes.body?.pendingApproval === true,
+        panditDelReqRes.body,
+      );
+
+      const approveDelRes = await request(httpServer)
+        .post(`/api/v1/admin/deletion-requests/${streamerUserId}/approve`)
+        .set('Authorization', `Bearer ${adminAccessToken}`);
+      recordTest(
+        'AdminDeletion',
+        'POST /api/v1/admin/deletion-requests/:userId/approve erases pandit when dueCoins === 0 ($executeRaw lock)',
+        approveDelRes.status === 201 && approveDelRes.body?.dueCoins === 0,
+        approveDelRes.body,
+      );
+    }
   } catch (err: any) {
     console.error('Fatal Test Suite Error:', err);
     recordTest('Suite', 'Global test execution', false, err.message);
@@ -643,6 +698,10 @@ async function runTestSuite() {
         await prisma.moderationAction.deleteMany({ where: { streamId: testPrivateStreamId } });
       }
       if (testPrivateLinkId) await prisma.privateAccessLink.deleteMany({ where: { id: testPrivateLinkId } });
+      if (streamerUserId) {
+        await prisma.panditPayout.deleteMany({ where: { streamerId: streamerUserId } });
+        await prisma.streamerEarning.deleteMany({ where: { streamerId: streamerUserId } });
+      }
       if (testPrivateStreamId) await prisma.stream.deleteMany({ where: { id: testPrivateStreamId } });
       if (testStreamId) await prisma.stream.deleteMany({ where: { id: testStreamId } });
       if (streamerProfileId) await prisma.streamerProfile.deleteMany({ where: { id: streamerProfileId } });

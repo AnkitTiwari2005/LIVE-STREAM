@@ -3,14 +3,17 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useLang } from '@/lib/i18n/context';
+import { hasClientSession } from '@/lib/auth-session';
 
 export default function AboutCta() {
   const { t: L } = useLang();
   const [isLoggedIn, setIsLoggedIn] = useState(false);
 
   useEffect(() => {
-    const token = localStorage.getItem('pooja_token');
-    setIsLoggedIn(!!token);
+    const sync = () => setIsLoggedIn(hasClientSession());
+    sync();
+    window.addEventListener('sd-auth-change', sync);
+    return () => window.removeEventListener('sd-auth-change', sync);
   }, []);
 
   return (

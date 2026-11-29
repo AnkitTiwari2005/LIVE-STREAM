@@ -25,7 +25,7 @@ import { SearchPalette } from './SearchPalette';
 import { ThemeToggle } from './ThemeToggle';
 import { LanguageToggle } from './LanguageToggle';
 import { OmIcon, CoinIcon, PranamIcon, DiyaIcon } from '@/components/icons/SpiritualIcons';
-import { decodeJwtClaims, getAccountCapabilities, purgeClientSession } from '@/lib/auth-session';
+import { getAccountCapabilities, getClientSessionUser, purgeClientSession } from '@/lib/auth-session';
 import { useLang } from '@/lib/i18n/context';
 import { formatCoins } from '@/lib/i18n/format';
 
@@ -94,34 +94,17 @@ export function Navbar() {
     setUser(null);
     setCoinBalance(null);
 
-    const storedToken = localStorage.getItem('pooja_token');
-    const storedUser = localStorage.getItem('pooja_user');
+    const parsed = getClientSessionUser();
     const storedBalance = localStorage.getItem('pooja_wallet_balance');
 
-    if (storedToken) {
-      const claims = decodeJwtClaims(storedToken);
-      if (storedUser) {
-        try {
-          const parsed = JSON.parse(storedUser);
-          // If cached user ID does not match the active JWT token sub, purge contamination immediately
-          if (claims?.sub && parsed.id && parsed.id !== claims.sub) {
-            purgeClientSession();
-            return;
-          }
-          setUser(parsed);
-          if (parsed.wallet?.balanceCoins !== undefined && storedBalance === null) {
-            setCoinBalance(parsed.wallet.balanceCoins);
-          }
-        } catch {
-          setUser(null);
-        }
+    if (parsed) {
+      setUser(parsed);
+      if (parsed.wallet?.balanceCoins !== undefined && storedBalance === null) {
+        setCoinBalance(parsed.wallet.balanceCoins);
       }
       if (storedBalance !== null && !isNaN(Number(storedBalance))) {
         setCoinBalance(Number(storedBalance));
       }
-    } else {
-      setUser(null);
-      setCoinBalance(null);
     }
   };
 
@@ -148,30 +131,14 @@ export function Navbar() {
 
   useEffect(() => {
     // Check session & cached wallet balance immediately
-    const storedUser = localStorage.getItem('pooja_user');
-    const storedToken = localStorage.getItem('pooja_token');
+    const parsed = getClientSessionUser();
     const storedBalance = localStorage.getItem('pooja_wallet_balance');
 
-    if (storedToken) {
-      const claims = decodeJwtClaims(storedToken);
-      let isValidUser = false;
-
-      if (storedUser) {
-        try {
-          const parsed = JSON.parse(storedUser);
-          if (!claims?.sub || parsed.id === claims.sub) {
-            setUser(parsed);
-            isValidUser = true;
-            if (parsed.wallet?.balanceCoins !== undefined && storedBalance === null) {
-              setCoinBalance(parsed.wallet.balanceCoins);
-            }
-          } else {
-            // Contaminated storage: drop immediately
-            localStorage.removeItem('pooja_user');
-          }
-        } catch {}
+    if (parsed) {
+      setUser(parsed);
+      if (parsed.wallet?.balanceCoins !== undefined && storedBalance === null) {
+        setCoinBalance(parsed.wallet.balanceCoins);
       }
-
       if (storedBalance !== null && !isNaN(Number(storedBalance))) {
         setCoinBalance(Number(storedBalance));
       }
@@ -179,11 +146,11 @@ export function Navbar() {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
       const cacheBust = Date.now();
 
-      // SD-SEC-2026-004: Validate session with /auth/me using cache: 'no-store' + timestamp to prevent CDN ghost responses
+      // SD-SEC-2026-004: Validate HttpOnly cookie session with /auth/me using cache: 'no-store'
       fetch(`${apiUrl}/auth/me?_t=${cacheBust}`, {
         cache: 'no-store',
+        credentials: 'include',
         headers: {
-          Authorization: `Bearer ${storedToken}`,
           'Cache-Control': 'no-cache, no-store, must-revalidate',
           Pragma: 'no-cache',
         },
@@ -199,13 +166,8 @@ export function Navbar() {
         })
         .then((freshUser) => {
           if (freshUser) {
-            // Ensure freshUser matches current token's claim
-            const currentToken = localStorage.getItem('pooja_token');
-            const currentClaims = decodeJwtClaims(currentToken);
-            if (!currentClaims || currentClaims.sub === freshUser.id) {
-              setUser(freshUser);
-              localStorage.setItem('pooja_user', JSON.stringify(freshUser));
-            }
+            setUser(freshUser);
+            localStorage.setItem('pooja_user', JSON.stringify(freshUser));
           }
         })
         .catch(() => {});
@@ -213,8 +175,8 @@ export function Navbar() {
       // Fetch live wallet balance from backend with cache: 'no-store'
       fetch(`${apiUrl}/wallet/balance?_t=${cacheBust}`, {
         cache: 'no-store',
+        credentials: 'include',
         headers: {
-          Authorization: `Bearer ${storedToken}`,
           'Cache-Control': 'no-cache, no-store, must-revalidate',
           Pragma: 'no-cache',
         },

@@ -37,7 +37,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
-import { purgeClientSession } from '@/lib/auth-session';
+import { hasClientSession, purgeClientSession } from '@/lib/auth-session';
 import { useToast } from '@/components/Toast';
 import { DiyaIcon, VerifiedPanditBadge } from '@/components/icons/SpiritualIcons';
 import { SpecialPanditBadge } from '@/components/SpecialPanditBadge';
@@ -83,7 +83,6 @@ export default function AdminConsolePage() {
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [searchUser, setSearchUser] = useState('');
   const [loading, setLoading] = useState(true);
-  const [authToken, setAuthToken] = useState<string | null>(null);
 
   // Categories State
   const [categoriesList, setCategoriesList] = useState<any[]>([]);
@@ -164,8 +163,7 @@ export default function AdminConsolePage() {
     let cancelled = false;
 
     async function verifyAdminSession() {
-      const token = localStorage.getItem('pooja_token');
-      if (!token) {
+      if (!hasClientSession()) {
         router.push('/login?redirect=/admin');
         return;
       }
@@ -195,7 +193,6 @@ export default function AdminConsolePage() {
           return;
         }
 
-        setAuthToken(token);
         loadAdminData();
       } catch (err: any) {
         if (cancelled) return;
@@ -224,19 +221,17 @@ export default function AdminConsolePage() {
    * Previously the token was appended as ?token=<jwt> in the URL, which ended up in
    * nginx access logs and browser history. jwt.strategy.ts no longer reads tokens from
    * URL parameters (R-02 fix), so those links returned 401.
-   * Now we fetch the blob with the Authorization header and open it via createObjectURL —
-   * the token never touches the browser's address bar or history.
+   * Now we fetch the blob with HttpOnly cookie credentials and open it via createObjectURL —
+   * credentials never touch the browser's address bar or history.
    */
   const openKycDoc = async (storageKey: string) => {
-    const token = localStorage.getItem('pooja_token');
-    if (!token) {
+    if (!hasClientSession()) {
       toast.error(L('Please sign in again.', 'कृपया पुनः साइन इन करें।'));
       return;
     }
     try {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
       const res = await fetch(`${apiUrl}/storage/kyc-document?key=${encodeURIComponent(storageKey)}`, {
-        headers: { Authorization: `Bearer ${token}` },
         credentials: 'include',
       });
       if (!res.ok) {
@@ -260,17 +255,16 @@ export default function AdminConsolePage() {
 
   const loadAdminData = async () => {
     setLoading(true);
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
-    const headers = { Authorization: `Bearer ${token}` };
+    const authFetchOpts: RequestInit = { credentials: 'include' };
 
     try {
       // 1. Dashboard KPI
-      const dashRes = await fetch(`${apiUrl}/admin/dashboard`, { headers });
+      const dashRes = await fetch(`${apiUrl}/admin/dashboard`, authFetchOpts);
       if (dashRes.ok) setStats(await dashRes.json());
 
       // 1.5. Pandits Roster & Badges
-      const panditsRes = await fetch(`${apiUrl}/admin/pandits`, { headers });
+      const panditsRes = await fetch(`${apiUrl}/admin/pandits`, authFetchOpts);
       if (panditsRes.ok) setPanditsList(await panditsRes.json());
 
       // 1.6. Stream Categories
@@ -278,7 +272,7 @@ export default function AdminConsolePage() {
       if (categoriesRes.ok) setCategoriesList(await categoriesRes.json());
 
       // 1.7. Dakshina Offerings (Initial 50)
-      const bookingsRes = await fetch(`${apiUrl}/admin/bookings`, { headers });
+      const bookingsRes = await fetch(`${apiUrl}/admin/bookings`, authFetchOpts);
       if (bookingsRes.ok) {
         const bData = await bookingsRes.json();
         setBookingsList(bData.data || []);
@@ -286,35 +280,35 @@ export default function AdminConsolePage() {
       }
 
       // 1.8. Dakshina Ledger
-      const dakshinaRes = await fetch(`${apiUrl}/admin/dakshina-ledger`, { headers });
+      const dakshinaRes = await fetch(`${apiUrl}/admin/dakshina-ledger`, authFetchOpts);
       if (dakshinaRes.ok) setDakshinaData(await dakshinaRes.json());
 
       // 1.9. Pending Pandit Deletion Requests
-      const delReqRes = await fetch(`${apiUrl}/admin/deletion-requests`, { headers });
+      const delReqRes = await fetch(`${apiUrl}/admin/deletion-requests`, authFetchOpts);
       if (delReqRes.ok) setDeletionRequests(await delReqRes.json());
 
       // 2. Pending KYC
-      const kycRes = await fetch(`${apiUrl}/streamers/admin/applications`, { headers });
+      const kycRes = await fetch(`${apiUrl}/streamers/admin/applications`, authFetchOpts);
       if (kycRes.ok) setKycList(await kycRes.json());
 
       // 3. Live Streams
-      const streamsRes = await fetch(`${apiUrl}/admin/streams/live`, { headers });
+      const streamsRes = await fetch(`${apiUrl}/admin/streams/live`, authFetchOpts);
       if (streamsRes.ok) setLiveStreams(await streamsRes.json());
 
       // 4. Reports
-      const reportsRes = await fetch(`${apiUrl}/reports/queue`, { headers });
+      const reportsRes = await fetch(`${apiUrl}/reports/queue`, authFetchOpts);
       if (reportsRes.ok) setReports(await reportsRes.json());
 
       // 5. Word Filters
-      const wordsRes = await fetch(`${apiUrl}/admin/word-filters`, { headers });
+      const wordsRes = await fetch(`${apiUrl}/admin/word-filters`, authFetchOpts);
       if (wordsRes.ok) setWordFilters(await wordsRes.json());
 
       // 6. Audit Logs
-      const auditRes = await fetch(`${apiUrl}/admin/audit-logs`, { headers });
+      const auditRes = await fetch(`${apiUrl}/admin/audit-logs`, authFetchOpts);
       if (auditRes.ok) setAuditLogs(await auditRes.json());
 
       // 6.5. Pre-load Users Directory so tab is never blank
-      const usersRes = await fetch(`${apiUrl}/admin/users`, { headers });
+      const usersRes = await fetch(`${apiUrl}/admin/users`, authFetchOpts);
       if (usersRes.ok) setUsers(await usersRes.json());
 
       // 7. Occasion Announcement Banner
@@ -546,7 +540,6 @@ export default function AdminConsolePage() {
 
   const handleSaveBanner = async (newEnabled?: boolean) => {
     setSavingBanner(true);
-    const token = localStorage.getItem('pooja_token');
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     const payload = {
       ...bannerConfig,
@@ -558,8 +551,8 @@ export default function AdminConsolePage() {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
+        credentials: 'include',
         body: JSON.stringify(payload),
       });
 
@@ -2522,9 +2515,8 @@ export default function AdminConsolePage() {
             </span>
             <button
               onClick={() => {
-                const token = localStorage.getItem('pooja_token');
                 const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
-                fetch(`${apiUrl}/admin/audit-logs`, { headers: { Authorization: `Bearer ${token}` } })
+                fetch(`${apiUrl}/admin/audit-logs`, { credentials: 'include' })
                   .then((r) => r.json())
                   .then((data) => setAuditLogs(data || []));
               }}

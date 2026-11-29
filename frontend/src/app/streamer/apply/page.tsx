@@ -317,10 +317,9 @@ export default function StreamerApplyPage() {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const token = localStorage.getItem('pooja_token');
       const storedUser = localStorage.getItem('pooja_user');
 
-      if (!token) {
+      if (!storedUser) {
         setIsSignedIn(false);
         setError(
           L(
@@ -372,8 +371,8 @@ export default function StreamerApplyPage() {
     setError(null);
     setUploadingSlot(slotId);
 
-    const token = localStorage.getItem('pooja_token');
-    if (!token) {
+    const storedUser = localStorage.getItem('pooja_user');
+    if (!storedUser) {
       setError(L('Please sign in before uploading verification documents', 'सत्यापन दस्तावेज़ अपलोड करने से पहले कृपया साइन इन करें'));
       setUploadingSlot(null);
       return;
@@ -386,8 +385,8 @@ export default function StreamerApplyPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
+        credentials: 'include',
         body: JSON.stringify({
           filename: file.name,
           contentType: file.type || 'application/octet-stream',
@@ -438,8 +437,8 @@ export default function StreamerApplyPage() {
 
     setLoading(true);
 
-    const token = localStorage.getItem('pooja_token');
-    if (!token) {
+    const storedUser = localStorage.getItem('pooja_user');
+    if (!storedUser) {
       router.push('/login');
       return;
     }
@@ -460,8 +459,8 @@ export default function StreamerApplyPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
+        credentials: 'include',
         body: JSON.stringify({
           bio: bioWithExp,
           languages: selectedLanguages,

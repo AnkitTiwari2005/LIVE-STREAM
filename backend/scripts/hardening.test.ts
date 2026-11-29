@@ -47,7 +47,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     user: { findUnique: async () => null },
     $transaction: async (fn: any) => {
       let release!: () => void; const mine = new Promise<void>((r) => (release = r)); const prev = tail; tail = mine;
-      const tx = { $queryRaw: async () => { await prev; },
+      const tx = {
+        $queryRaw: async (strings: TemplateStringsArray) => {
+          if (Array.isArray(strings) && strings.join(' ').includes('pg_advisory')) {
+            throw new Error("Failed to deserialize column of type 'void'");
+          }
+          return [];
+        },
+        $executeRaw: async () => { await prev; return 1; },
         viewerSession: { count: async () => { await sleep(5); return sessions.length; }, create: async ({ data }: any) => { await sleep(5); const s = { id: 'sess' + sessions.length, ...data }; sessions.push(s); return s; } } };
       try { return await fn(tx); } finally { release(); }
     },
@@ -271,7 +278,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const deletedKycKeys: string[] = [];
   const adminApprovalUpdates: any[] = [];
   const adminPrisma: any = {
-    $queryRaw: async () => [],
+    $queryRaw: async (strings: TemplateStringsArray) => {
+      if (Array.isArray(strings) && strings.join(' ').includes('pg_advisory')) {
+        throw new Error("Failed to deserialize column of type 'void'");
+      }
+      return [];
+    },
+    $executeRaw: async () => 1,
     $transaction: async (opsOrFn: any) => (typeof opsOrFn === 'function' ? opsOrFn(adminPrisma) : Promise.all(opsOrFn)),
     user: {
       findUnique: async () => adminErasureState,
@@ -575,6 +588,98 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     myVisible.length === 1 && myVisible[0].id === createdPb.id,
     'PoojaBookingsService.cancelMyBooking cancels PENDING booking and excludes it from getMyBookings',
   );
+
+  // RedisIoAdapter: falls back gracefully when REDIS_URL is unset
+  const { RedisIoAdapter } = require('../src/common/redis/redis-io.adapter');
+  const prevRedisUrl = process.env.REDIS_URL;
+  delete process.env.REDIS_URL;
+  const fakeHttpApp: any = { getHttpServer: () => ({}) };
+  const redisAdapter = new RedisIoAdapter(fakeHttpApp);
+  const connectedRedis = await redisAdapter.connectToRedis();
+  ok(connectedRedis === false, 'RedisIoAdapter.connectToRedis stays in-memory when REDIS_URL is unset');
+  if (prevRedisUrl !== undefined) process.env.REDIS_URL = prevRedisUrl;
+
+  // AdminService.recordPayout executes advisory lock via $executeRaw (not $queryRaw)
+  let recordPayoutExecCalls = 0;
+  const payoutPrisma: any = {
+    $transaction: async (fn: any) => fn({
+      $queryRaw: async () => { throw new Error("Failed to deserialize column of type 'void'"); },
+      $executeRaw: async () => { recordPayoutExecCalls++; return 1; },
+      streamerEarning: { aggregate: async () => ({ _sum: { coins: 300 } }) },
+      panditPayout: {
+        aggregate: async () => ({ _sum: { coins: 0, netPaise: 0 } }),
+        create: async ({ data }: any) => ({ id: 'pay-1', ...data }),
+      },
+      auditLog: { create: async () => ({}) },
+    }),
+    user: { findUnique: async () => ({ id: 'u-p', name: 'Pandit' }) },
+  };
+  const payoutSvc = new AdminService(payoutPrisma, {} as any, {} as any);
+  const recPayout = await payoutSvc.recordPayout('u-p', 150, '2026-11-29T00:00:00Z', 'UTR-LOCK-1', 'admin-1', 'admin@test.com');
+  ok(recordPayoutExecCalls === 1 && recPayout.dueCoinsAfter === 150, 'AdminService.recordPayout uses $executeRaw advisory lock cleanly');
+
+  // ChatGateway.handleConnection: cookie handshake strictly requires allowed Origin (CSWSH guard)
+  const { ChatGateway, isAllowedSocketOrigin } = require('../src/modules/chat/chat.gateway');
+  const prevFrontendOrigin = process.env.FRONTEND_ORIGIN;
+  process.env.FRONTEND_ORIGIN = 'https://paramdarshan.com';
+  try {
+    const gateway = new ChatGateway(
+      {} as any,
+      {} as any,
+      {
+        verify: (tok: string) => {
+          if (tok !== 'valid-cookie-jwt') throw new Error('invalid');
+          return { sub: 'u-ws-1', iat: Math.floor(Date.now() / 1000) };
+        },
+      } as any,
+      {
+        user: {
+          findUnique: async ({ where }: any) =>
+            where.id === 'u-ws-1'
+              ? { id: 'u-ws-1', name: 'Devotee', role: 'VIEWER', status: 'ACTIVE', deletedAt: null, passwordChangedAt: null }
+              : null,
+        },
+      } as any,
+      {} as any,
+    );
+    const makeSocket = (headers: Record<string, string>) => ({
+      handshake: { headers, auth: {} },
+      data: {} as any,
+      joinedRooms: [] as string[],
+      join(room: string) {
+        this.joinedRooms.push(room);
+      },
+    });
+
+    const allowedSock: any = makeSocket({
+      origin: 'https://paramdarshan.com',
+      cookie: 'foo=bar; access_token=valid-cookie-jwt',
+    });
+    await gateway.handleConnection(allowedSock);
+    ok(
+      allowedSock.data.user?.sub === 'u-ws-1' && allowedSock.joinedRooms.includes('user:u-ws-1'),
+      'ChatGateway.handleConnection accepts access_token cookie from allowed Origin',
+    );
+
+    const missingOriginSock: any = makeSocket({ cookie: 'access_token=valid-cookie-jwt' });
+    await gateway.handleConnection(missingOriginSock);
+    ok(
+      !missingOriginSock.data.user &&
+        isAllowedSocketOrigin('https://paramdarshan.com') &&
+        !isAllowedSocketOrigin('https://evil.example'),
+      'ChatGateway.handleConnection rejects access_token cookie when Origin is missing',
+    );
+
+    const untrustedOriginSock: any = makeSocket({
+      origin: 'https://evil.example',
+      cookie: 'access_token=valid-cookie-jwt',
+    });
+    await gateway.handleConnection(untrustedOriginSock);
+    ok(!untrustedOriginSock.data.user, 'ChatGateway.handleConnection rejects access_token cookie from untrusted Origin');
+  } finally {
+    if (prevFrontendOrigin === undefined) delete process.env.FRONTEND_ORIGIN;
+    else process.env.FRONTEND_ORIGIN = prevFrontendOrigin;
+  }
 
   console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })();

@@ -22,6 +22,7 @@ RUN npm run build
 FROM base AS migrate
 WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
+COPY --from=builder /app/dist-seed ./dist-seed
 COPY prisma ./prisma
 COPY package.json ./
 CMD ["npx", "prisma", "migrate", "deploy"]
@@ -34,6 +35,7 @@ ENV NODE_ENV=production
 COPY package.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/dist-seed ./dist-seed
 COPY --from=builder /app/prisma ./prisma
 
 RUN mkdir -p /app/public/uploads /app/storage/kyc /app/public/client && chown -R node:node /app

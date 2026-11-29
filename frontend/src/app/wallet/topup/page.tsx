@@ -13,6 +13,7 @@ import {
 } from '@/lib/economy';
 import { useLang } from '@/lib/i18n/context';
 import { formatCoins } from '@/lib/i18n/format';
+import { hasClientSession } from '@/lib/auth-session';
 
 export default function WalletTopupPage() {
   const { lang } = useLang();
@@ -53,10 +54,10 @@ export default function WalletTopupPage() {
       })
       .catch(() => {});
 
-    const token = localStorage.getItem('pooja_token');
-    if (token) {
+    if (hasClientSession()) {
       fetch(`${apiUrl}/wallet/balance`, {
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'include',
+        cache: 'no-store',
       })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {

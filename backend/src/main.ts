@@ -20,6 +20,7 @@ import { validateProductionSecrets } from './common/config/validate-env';
 import { isDevMode, isProductionLike } from './common/runtime-mode';
 import { isAllowedSocketOrigin } from './modules/chat/chat.gateway';
 import { ensureWritableStorageDir, resolveStorageDirs } from './common/storage-paths.util';
+import { RedisIoAdapter } from './common/redis/redis-io.adapter';
 
 const bootstrapLogger = new Logger('Bootstrap');
 
@@ -61,6 +62,10 @@ async function bootstrap() {
     logger.error(`Failed to create Nest application instance: ${err?.message || err}`, err?.stack);
     throw err;
   }
+
+  const redisIoAdapter = new RedisIoAdapter(app);
+  await redisIoAdapter.connectToRedis();
+  app.useWebSocketAdapter(redisIoAdapter);
 
   // Trust first proxy hop (Hostinger hcdn / Cloudflare reverse proxy)
   app.getHttpAdapter().getInstance().set('trust proxy', 1);

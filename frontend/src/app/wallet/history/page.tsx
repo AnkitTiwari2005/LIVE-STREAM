@@ -7,6 +7,7 @@ import { OmIcon, CoinIcon, DiyaIcon } from '@/components/icons/SpiritualIcons';
 import { syncLocalWalletBalance } from '@/lib/economy';
 import { useLang } from '@/lib/i18n/context';
 import { formatCoins, formatLocaleDateTime, formatSignedCoins } from '@/lib/i18n/format';
+import { hasClientSession } from '@/lib/auth-session';
 
 interface Transaction {
   id: string;
@@ -29,8 +30,7 @@ export default function WalletHistoryPage() {
 
   const loadData = async () => {
     setLoading(true);
-    const token = typeof window !== 'undefined' ? localStorage.getItem('pooja_token') : null;
-    if (!token) {
+    if (typeof window === 'undefined' || !hasClientSession()) {
       setLoading(false);
       return;
     }
@@ -38,8 +38,8 @@ export default function WalletHistoryPage() {
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     try {
       const [balRes, txRes] = await Promise.all([
-        fetch(`${apiUrl}/wallet/balance`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
-        fetch(`${apiUrl}/wallet/transactions`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }),
+        fetch(`${apiUrl}/wallet/balance`, { credentials: 'include', cache: 'no-store' }),
+        fetch(`${apiUrl}/wallet/transactions`, { credentials: 'include', cache: 'no-store' }),
       ]);
 
       if (balRes.ok) {

@@ -155,7 +155,6 @@ export default function StreamPlayerClient() {
 
   useEffect(() => {
     const storedUser = localStorage.getItem('pooja_user');
-    const storedToken = localStorage.getItem('pooja_token');
     if (storedUser) {
       try {
         setCurrentUser(JSON.parse(storedUser));
@@ -165,7 +164,6 @@ export default function StreamPlayerClient() {
     // Connect to WebSocket chat gateway
     const socketUrl = process.env.NEXT_PUBLIC_API_URL?.replace('/api/v1', '') || '';
     const socketInstance = io(socketUrl, {
-      auth: { token: storedToken },
       withCredentials: true,
     });
     setSocket(socketInstance);
@@ -210,7 +208,6 @@ export default function StreamPlayerClient() {
   const fetchStreamAndToken = async () => {
     if (!id || id === 'demo') return;
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
-    const storedToken = localStorage.getItem('pooja_token');
 
     setError(null);
     setLoginRequired(false);
@@ -237,15 +234,14 @@ export default function StreamPlayerClient() {
       setStreamEnded(false);
 
       // 2. Obtain subscriber LiveKit token (and meter session token)
-      const headers: Record<string, string> = {};
-      if (storedToken) headers['Authorization'] = `Bearer ${storedToken}`;
-
       const tokenRes = await fetch(`${apiUrl}/streams/${id}/token`, {
         method: 'POST',
-        headers,
+        credentials: 'include',
       });
 
       if (tokenRes.status === 401) {
+        localStorage.removeItem('pooja_user');
+        window.dispatchEvent(new Event('auth-change'));
         setLoginRequired(true);
         return;
       }
@@ -363,7 +359,6 @@ export default function StreamPlayerClient() {
     }
 
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
-    const storedToken = localStorage.getItem('pooja_token');
 
     meterIntervalRef.current = setInterval(async () => {
       // No media connection => no billing. The session stops heartbeating, so the server watchdog
@@ -374,8 +369,8 @@ export default function StreamPlayerClient() {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${storedToken}`,
           },
+          credentials: 'include',
           body: JSON.stringify({
             streamId: id,
             sessionToken,

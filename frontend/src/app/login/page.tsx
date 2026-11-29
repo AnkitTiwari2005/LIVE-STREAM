@@ -6,8 +6,8 @@ import { useRouter } from 'next/navigation';
 import { Lock, Mail, ShieldAlert, KeyRound, Sparkles } from 'lucide-react';
 import { OmIcon, DiyaIcon, PranamIcon } from '@/components/icons/SpiritualIcons';
 
-import { getSafeRedirect } from '@/lib/api';
-import { isJwtTokenExpired, purgeClientSession, setClientSession } from '@/lib/auth-session';
+import { apiRawFetch, getSafeRedirect } from '@/lib/api';
+import { hasClientSession, purgeClientSession, setClientSession } from '@/lib/auth-session';
 import { useLang } from '@/lib/i18n/context';
 
 export default function LoginPage() {
@@ -24,14 +24,7 @@ export default function LoginPage() {
 
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
-      // Skip the form only for a token that is still valid; an expired one must reach the form
-      // (and its "session expired" notice) instead of bouncing through /account.
-      const token = localStorage.getItem('pooja_token');
-      if (token && !isJwtTokenExpired(token)) {
-        const target = getSafeRedirect(new URLSearchParams(window.location.search).get('redirect'));
-        router.replace(target || '/account');
-        return;
-      }
+      let active = true;
       const params = new URLSearchParams(window.location.search);
       const red = params.get('redirect');
       if (red && red.startsWith('/')) {
@@ -39,7 +32,22 @@ export default function LoginPage() {
       }
       if (params.get('expired') === '1' || params.get('expired') === 'true') {
         setError(L('Your previous session has expired. Please sign in again.', 'आपका पिछला सत्र समाप्त हो गया है। कृपया पुनः साइन इन करें।'));
+      } else if (hasClientSession()) {
+        apiRawFetch('/auth/me')
+          .then((res) => {
+            if (!active) return;
+            if (res.ok) {
+              const target = getSafeRedirect(params.get('redirect'));
+              router.replace(target || '/account');
+            } else if (res.status === 401) {
+              purgeClientSession();
+            }
+          })
+          .catch(() => {});
       }
+      return () => {
+        active = false;
+      };
     }
   }, [router]);
 
@@ -104,6 +112,7 @@ export default function LoginPage() {
       const res = await fetch(`${apiUrl}/auth/verify-totp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ tempToken, token: totpToken }),
       });
 

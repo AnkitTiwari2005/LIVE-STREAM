@@ -23,7 +23,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
         let release!: () => void; const mine = new Promise<void>((r) => (release = r));
         const prev = tail; tail = mine;
         const tx = {
-          $queryRaw: async () => { await prev; },     // lock acquired when previous tx finished
+          $queryRaw: async (strings: TemplateStringsArray) => {
+            if (Array.isArray(strings) && strings.join(' ').includes('pg_advisory')) {
+              throw new Error("Failed to deserialize column of type 'void'");
+            }
+            return [];
+          },
+          $executeRaw: async () => { await prev; return 1; }, // lock acquired when previous tx finished
           streamerEarning: { aggregate: async () => { await sleep(5); return { _sum: { coins: earned } }; } },
           panditPayout: {
             aggregate: async () => { await sleep(5); return { _sum: { coins: rows.reduce((a, r) => a + r.coins, 0), netPaise: rows.reduce((a, r) => a + r.netPaise, 0) } }; },

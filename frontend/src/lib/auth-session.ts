@@ -63,19 +63,38 @@ export function purgeClientSession() {
 }
 
 /**
- * Atomically writes fresh session tokens and profile into localStorage.
- * Automatically purges any previous session data before setting new keys.
+ * Returns cached non-secret client user profile when signed in, or null.
  */
-export function setClientSession(user: any, token: string) {
+export function getClientSessionUser<T = any>(): T | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem('pooja_user');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function hasClientSession(): boolean {
+  const user = getClientSessionUser<any>();
+  return Boolean(user && (user.id || user.email));
+}
+
+/**
+ * Atomically writes fresh non-secret user profile metadata into localStorage while keeping
+ * JWT tokens strictly in HttpOnly cookies (scrubbing any legacy `pooja_token`).
+ */
+export function setClientSession(user: any, _token?: string) {
   if (typeof window === 'undefined') return;
   try {
-    // Purge old state first
+    // Purge old state & legacy JS-readable JWT key
     localStorage.removeItem('pooja_user');
     localStorage.removeItem('pooja_token');
     localStorage.removeItem('pooja_wallet_balance');
 
     localStorage.setItem('pooja_user', JSON.stringify(user));
-    localStorage.setItem('pooja_token', token);
 
     if (user?.wallet?.balanceCoins !== undefined && user.wallet.balanceCoins !== null) {
       localStorage.setItem('pooja_wallet_balance', String(user.wallet.balanceCoins));

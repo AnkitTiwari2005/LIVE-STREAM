@@ -176,7 +176,7 @@ export class StreamsService {
     // Now end previous stream and mark new stream LIVE in one transaction. The advisory lock makes the
     // capacity re-count + status flip atomic, so concurrent go-lives cannot overshoot the cap.
     const [updatedStream] = await this.prisma.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(727001)`);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(727001)`;
       if (stream.status !== StreamStatus.LIVE) {
         const liveNow = await tx.stream.count({
           where: {

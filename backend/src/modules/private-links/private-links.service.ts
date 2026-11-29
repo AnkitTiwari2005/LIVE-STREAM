@@ -272,7 +272,7 @@ export class PrivateLinksService {
     // Capacity check + session insert in ONE transaction under a per-link lock: otherwise two devotees
     // claiming a 1-on-1 link at the same moment both pass the count and both get in.
     const session = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${'private-link-claim:' + link.id}))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'private-link-claim:' + link.id}))`;
       if (link.maxViewers) {
         const activeSessionsCount = await tx.viewerSession.count({
           where: {

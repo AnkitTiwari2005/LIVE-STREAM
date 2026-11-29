@@ -551,7 +551,7 @@ export class AdminService {
       payout = await this.prisma.$transaction(async (tx) => {
         // Serialise concurrent payouts for the same pandit: without this lock two requests can both read the
         // same "due" figure and together settle more than was earned.
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${'pandit-payout:' + streamerId}))`;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'pandit-payout:' + streamerId}))`;
 
         const [earnedAgg, paidAgg] = await Promise.all([
           tx.streamerEarning.aggregate({ where: { streamerId }, _sum: { coins: true } }),
@@ -935,7 +935,7 @@ export class AdminService {
     const { kycKeys } = await this.prisma.$transaction(async (tx) => {
       // Serialize with recordPayout using the exact same advisory lock key so payout settlement
       // and deletion approval never race each other.
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${'pandit-payout:' + userId}))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'pandit-payout:' + userId}))`;
 
       const txUser = await tx.user.findUnique({
         where: { id: userId },

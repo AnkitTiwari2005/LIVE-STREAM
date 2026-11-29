@@ -74,21 +74,22 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     try {
       localStorage.setItem(STORAGE_KEY, next);
       const rawUser = localStorage.getItem('pooja_user');
+      let hasUser = false;
       if (rawUser) {
         try {
           const parsed = JSON.parse(rawUser);
+          hasUser = Boolean(parsed?.id);
           parsed.preferredLanguage = next;
           localStorage.setItem('pooja_user', JSON.stringify(parsed));
         } catch {}
       }
-      const token = localStorage.getItem('pooja_token');
-      if (token) {
+      if (hasUser) {
         const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
         fetch(`${apiUrl}/auth/profile`, {
           method: 'PATCH',
+          credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({ preferredLanguage: next }),
         }).catch(() => {});

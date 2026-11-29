@@ -88,10 +88,9 @@ export default function StreamerEarningsPage() {
 
   const loadData = async () => {
     setLoading(true);
-    const token = typeof window !== 'undefined' ? localStorage.getItem('pooja_token') : null;
     const storedUser = typeof window !== 'undefined' ? localStorage.getItem('pooja_user') : null;
 
-    if (!token || !storedUser) {
+    if (!storedUser) {
       router.push('/login?redirect=/streamer/earnings');
       return;
     }
@@ -108,13 +107,19 @@ export default function StreamerEarningsPage() {
     }
 
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
-    const headers = { Authorization: `Bearer ${token}` };
 
     try {
       const [earningsRes, pastRes] = await Promise.all([
-        fetch(`${apiUrl}/streamers/earnings`, { headers, cache: 'no-store' }),
-        fetch(`${apiUrl}/streams/streamer/past`, { headers, cache: 'no-store' }),
+        fetch(`${apiUrl}/streamers/earnings`, { credentials: 'include', cache: 'no-store' }),
+        fetch(`${apiUrl}/streams/streamer/past`, { credentials: 'include', cache: 'no-store' }),
       ]);
+
+      if (earningsRes.status === 401 || pastRes.status === 401) {
+        localStorage.removeItem('pooja_user');
+        window.dispatchEvent(new Event('auth-change'));
+        router.push('/login?redirect=/streamer/earnings');
+        return;
+      }
 
       if (earningsRes.ok) {
         setEarnings(await earningsRes.json());
