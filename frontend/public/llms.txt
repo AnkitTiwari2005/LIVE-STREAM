@@ -4,15 +4,18 @@
 
 ## Core Services & Pages
 - [Live Darshan Broadcasts](https://paramdarshan.com/): Real-time WebRTC and HLS live streams from registered temples and spiritual sanctuaries.
+- [Sacred Poojas & Catalog](https://paramdarshan.com/pooja/): Interactive online pooja ceremonies, Rudrabhishek, Havans, and sankalp offerings.
+- [Live Pooja & Aarti Schedule](https://paramdarshan.com/schedule/): Daily live aarti, havan yagya, and Vedic anushthan schedule.
 - [Free Vedic Kundli & Charts](https://paramdarshan.com/kundli/): Free instant Janam Kundli, Lagna (D1) and Navamsa (D9) SVG charts, and client-side PDF export.
-- [Sacred Poojas & Schedule](https://paramdarshan.com/schedule/): Daily live aarti, havan yagya, and Vedic anushthan schedule.
-- [Pooja Services](https://paramdarshan.com/pooja/): Interactive online pooja ceremonies and sankalp offerings.
-- [Streamer Onboarding](https://paramdarshan.com/streamer/apply/): KYC-verified Pandit and Acharya registration portal.
+- [About Param Darshan & Founders](https://paramdarshan.com/about/): Founded in Delhi by Pt. Rohit Tiwari and Pt. Santosh Kumar Shastri.
+- [Pt. Rohit Tiwari Profile](https://paramdarshan.com/pandit/rohit-tiwari/): Jyotishacharya, matrimonial advisor, and Vedic astrology consultations.
+- [Pt. Santosh Kumar Shastri Profile](https://paramdarshan.com/pandit/santosh-shastri/): Jyotish, Vastu Shastra, and Kundli Milan specialist.
 - [Devotee Help & FAQ](https://paramdarshan.com/faq/): Frequently asked questions on sacred coins, pooja bookings, and technical support.
 - [Contact Support](https://paramdarshan.com/contact/): Customer care (+91-92122-83098, WhatsApp +91-96708-42038, Email paramdarshan.com@gmail.com), Acharya onboarding, and platform inquiries.
+- [Pandit Verification & Ethics](https://paramdarshan.com/pandit-guidelines/): Vedic priest credential verification standards and anti-superstition ethics code.
 - [Terms & DPDP Act 2023 Compliance](https://paramdarshan.com/terms/): Legal terms, 18+ age verification, and personal data protection policy.
 - [Privacy Policy](https://paramdarshan.com/privacy/): Digital personal data handling, encryption standards, and retention schedules.
-- [Refund Policy](https://paramdarshan.com/refund/): Sacred Coins refund and failed payment auto-reversal guidelines.
+- [Refund & Cancellation Policy](https://paramdarshan.com/refund/): Sacred Coins refund and failed payment auto-reversal guidelines.
 - [Grievance Redressal Officer](https://paramdarshan.com/grievance/): IT Rules 2021 statutory grievance escalation channel.
 
 ## Machine-Readable Resources & APIs

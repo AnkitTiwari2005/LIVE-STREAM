@@ -61,6 +61,7 @@ export function ThemeToggle({ className = '' }: ThemeToggleProps) {
     >
       <svg
         className="moon"
+        aria-hidden="true"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -72,6 +73,7 @@ export function ThemeToggle({ className = '' }: ThemeToggleProps) {
       </svg>
       <svg
         className="sun"
+        aria-hidden="true"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"

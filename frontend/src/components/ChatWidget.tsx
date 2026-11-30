@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { Socket } from 'socket.io-client';
 import { Send, Pin, Trash2, VolumeX, ShieldAlert, Sparkles, Flag, UserX } from 'lucide-react';
 import { OmIcon, DiyaIcon, PranamIcon, CoinIcon } from '@/components/icons/SpiritualIcons';
@@ -485,10 +486,10 @@ export function ChatWidget({ socket, streamId, isStreamer, currentUser, sessionI
           </form>
         ) : (
           <div className="text-center py-1">
-            <a href="/login" className="chat-signin-link text-xs hover:underline font-bold inline-flex items-center gap-1.5">
+            <Link href="/login/" className="chat-signin-link text-xs hover:underline font-bold inline-flex items-center gap-1.5">
               <span className="font-bold">{L('Sign in to participate in sacred live chat', 'पवित्र लाइव चैट में भाग लेने के लिए लॉगिन करें')}</span>
               <PranamIcon size={14} className="text-amber-700 dark:text-amber-400" />
-            </a>
+            </Link>
           </div>
         )}
       </div>

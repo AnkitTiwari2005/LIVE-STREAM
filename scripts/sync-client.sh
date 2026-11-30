@@ -117,6 +117,8 @@ if (emptyFontCount > 0) {
 console.log(`Verified ${htmlFiles.length} HTML files, ${checkedAssets.size} static asset references, and ${fontFiles.length} .woff2 font files.`);
 EOF
 
+node tests/seo-and-assets.test.js out
+
 echo "4/4 Atomically syncing ${OUT_DIR} -> ${TARGET_DIR}..."
 mkdir -p "$PARENT_DIR"
 STAGING_DIR="${PARENT_DIR}/.client.staging.$$"

@@ -374,6 +374,16 @@ export default function AccountPage() {
     loadProfile();
   }, []);
 
+  useEffect(() => {
+    if (loading || !user || typeof window === 'undefined') return;
+    const rawHash = window.location.hash.replace(/^#/, '');
+    if (!rawHash) return;
+    const targetId = decodeURIComponent(rawHash);
+    requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, [loading, user]);
+
   const handleUpdateName = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nameInput.trim()) return;

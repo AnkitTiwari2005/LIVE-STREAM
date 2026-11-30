@@ -96,7 +96,7 @@ export function CoinTopupModal({ isOpen, onClose, onSuccess, initialSku }: CoinT
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
     if (!hasClientSession()) {
-      window.location.href = '/login';
+      window.location.href = '/login/';
       return;
     }
 

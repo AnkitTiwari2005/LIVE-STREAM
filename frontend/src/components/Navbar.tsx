@@ -209,7 +209,7 @@ export function Navbar() {
     purgeClientSession();
     setUser(null);
     setCoinBalance(null);
-    window.location.href = '/login';
+    window.location.href = '/login/';
   };
 
   const { isApprovedPandit, isViewer, isAdmin } = getAccountCapabilities(user);
@@ -493,7 +493,7 @@ export function Navbar() {
                               <span>{t('Earnings & Dakshina', 'कमाई एवं दक्षिणा')}</span>
                             </Link>
                             <Link
-                              href="/account#pooja-requests"
+                              href="/account/#pooja-requests"
                               onClick={() => setUserDropdownOpen(false)}
                               className="flex items-center gap-2.5 px-3 py-2 text-stone-200 hover:text-gold hover:bg-gold/15 rounded-xl transition font-medium"
                             >
@@ -531,7 +531,7 @@ export function Navbar() {
                               <span>{t('Pandit Ji KYC Status', 'पंडित जी KYC स्थिति')}</span>
                             </Link>
                             <Link
-                              href="/account#bookings"
+                              href="/account/#bookings"
                               onClick={() => setUserDropdownOpen(false)}
                               className="flex items-center gap-2.5 px-3 py-2 text-stone-200 hover:text-gold hover:bg-gold/15 rounded-xl transition font-medium"
                             >
@@ -704,7 +704,7 @@ export function Navbar() {
                     <CoinIcon size={16} /> {t('Pandit Ji Earnings & Dakshina', 'पंडित जी कमाई एवं दक्षिणा')}
                   </Link>
                   <Link
-                    href="/account#pooja-requests"
+                    href="/account/#pooja-requests"
                     onClick={() => setMobileMenuOpen(false)}
                     className="mobile-nav-link font-bold py-1.5 flex items-center gap-2"
                   >
@@ -740,7 +740,7 @@ export function Navbar() {
                     <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" /> {t('Pandit Ji KYC Status', 'पंडित जी KYC स्थिति')}
                   </Link>
                   <Link
-                    href="/account#bookings"
+                    href="/account/#bookings"
                     onClick={() => setMobileMenuOpen(false)}
                     className="mobile-nav-link font-semibold py-1.5 flex items-center gap-2"
                   >

@@ -103,7 +103,7 @@ export default function RegisterPage() {
               <img src="/logo.webp" alt={L('Param Darshan', 'परम दर्शन')} className="w-10 h-10 object-contain drop-shadow" />
             </span>
           </div>
-          <h2 className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-tight">{L('Create Devotee Account', 'भक्त खाता बनाएँ')}</h2>
+          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-tight">{L('Create Devotee Account', 'भक्त खाता बनाएँ')}</h1>
           <p className="text-stone-400 text-xs mt-1.5 leading-relaxed">
             {L('Join thousands receiving daily authentic temple Darshan, Aarti, and blessings', 'दैनिक प्रामाणिक मंदिर दर्शन, आरती और आशीर्वाद पाने वाले हज़ारों श्रद्धालुओं से जुड़ें')}
           </p>

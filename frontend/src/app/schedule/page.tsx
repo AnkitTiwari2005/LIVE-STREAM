@@ -80,7 +80,7 @@ export default function SchedulePage() {
   const handleRemindMe = async (streamId: string) => {
     if (typeof window === 'undefined' || !hasClientSession()) {
       toast.info(t('Please sign in to set email reminders.', 'ईमेल रिमाइंडर सेट करने के लिए कृपया साइन इन करें।'));
-      window.location.href = '/login?redirect=/schedule';
+      window.location.href = '/login/?redirect=/schedule/';
       return;
     }
 

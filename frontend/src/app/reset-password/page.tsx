@@ -176,7 +176,18 @@ function ResetPasswordContent() {
 
 function ResetPasswordFallback() {
   const { lang } = useLang();
-  return <div className="min-h-[80vh] flex items-center justify-center text-stone-400">{lang === 'hi' ? 'लोड हो रहा है...' : 'Loading...'}</div>;
+  return (
+    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">
+      <div className="max-w-md w-full bg-stone-900 border border-stone-800 rounded-2xl p-8 text-center shadow-2xl">
+        <h1 className="text-2xl font-serif font-bold text-stone-100 mb-2">
+          {lang === 'hi' ? 'नया पासवर्ड सेट करें' : 'Set New Password'}
+        </h1>
+        <p className="text-stone-400 text-sm">
+          {lang === 'hi' ? 'लोड हो रहा है...' : 'Loading...'}
+        </p>
+      </div>
+    </div>
+  );
 }
 
 export default function ResetPasswordPage() {

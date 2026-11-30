@@ -1,15 +1,13 @@
 import type { Metadata } from 'next';
+import { buildPageMetadata } from '@/lib/seo';
 import StudioClient from './StudioClient';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: 'Broadcaster Studio',
   description: 'Live broadcaster studio controls for active Param Darshan devotional sessions.',
-  robots: {
-    index: false,
-    follow: false,
-    googleBot: { index: false, follow: false },
-  },
-};
+  canonicalPath: '/studio/demo/',
+  noindex: true,
+});
 
 export async function generateStaticParams() {
   return [{ id: 'demo' }];

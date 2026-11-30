@@ -189,7 +189,7 @@ export default function AdminConsolePage() {
               'प्लेटफ़ॉर्म व्यवस्थापकों के लिए दो-चरणीय प्रमाणीकरण (2FA) अनिवार्य है। कृपया 2FA सेट करें।',
             ),
           );
-          router.push('/account#2fa');
+          router.push('/account/#2fa');
           return;
         }
 

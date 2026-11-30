@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="frontend/public/images/logo.png" alt="Param Darshan Sacred Emblem" width="128" />
+<img src="frontend/public/logo.png" alt="Param Darshan Sacred Emblem" width="128" />
 
 # Param Darshan (परम दर्शन)
 

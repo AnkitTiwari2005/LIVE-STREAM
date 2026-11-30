@@ -383,7 +383,7 @@ export default function StreamPlayerClient() {
         switch (action) {
           case 'LOGIN': {
             if (meterIntervalRef.current) clearInterval(meterIntervalRef.current);
-            window.location.href = `/login?redirect=/stream/${id}`;
+            window.location.href = `/login/?redirect=/stream/${id}/`;
             return;
           }
           case 'TOPUP': {
@@ -481,7 +481,7 @@ export default function StreamPlayerClient() {
     } catch (err: any) {
       if (err.status === 401) {
         toast.info(L('Please sign in to set email reminders.', 'ईमेल रिमाइंडर सेट करने के लिए कृपया साइन इन करें।'));
-        window.location.href = `/login?redirect=/stream/${id}`;
+        window.location.href = `/login/?redirect=/stream/${id}/`;
         return;
       }
       toast.error(err.message || L('Failed to set reminder.', 'रिमाइंडर सेट नहीं हो सका।'));

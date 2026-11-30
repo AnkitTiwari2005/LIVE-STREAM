@@ -9,6 +9,7 @@ import { FestivalBanner } from '@/components/FestivalBanner';
 import { ToastProvider } from '@/components/Toast';
 import { LanguageProvider } from '@/lib/i18n/context';
 import WebMcpTools from '@/components/WebMcpTools';
+import { DEFAULT_OG_IMAGE, SITE_URL } from '@/lib/seo';
 
 // R-07: Self-hosted fonts via next/font/google — fonts are bundled into the static
 // output at build time. No external request to fonts.googleapis.com at runtime,
@@ -43,10 +44,6 @@ const devanagari = Noto_Sans_Devanagari({
   display: 'swap',
 });
 
-// R-08: Use env var so the production domain is set via NEXT_PUBLIC_SITE_URL
-// instead of the staging hostname being hardcoded in source.
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://paramdarshan.com';
-
 export const viewport: Viewport = {
   // M-11: Use media-based themeColor so mobile browser chrome matches the active theme.
   // Previously always obsidian/black even for light-mode users.
@@ -66,7 +63,7 @@ export const metadata: Metadata = {
     template: '%s | Param Darshan',
   },
   description:
-    'Experience sacred live Hindu poojas, temple aartis, Vedic rituals, and 1-on-1 personalized astrology consultations with verified pandits on Param Darshan. Claim 100 free coins on signup.',
+    'Join live Hindu poojas, temple aartis, Vedic rituals, and 1-on-1 astrology consultations with verified pandits on Param Darshan. Claim 100 free coins.',
   keywords: [
     'Param Darshan',
     'Paramdarshan',
@@ -85,26 +82,28 @@ export const metadata: Metadata = {
   authors: [{ name: 'Param Darshan Platform Team' }],
   creator: 'Param Darshan',
   publisher: 'Param Darshan',
-  alternates: {
-    canonical: '/',
-  },
   openGraph: {
     type: 'website',
     locale: 'en_IN',
-    url: SITE_URL,
     siteName: 'Param Darshan',
-    title: 'Param Darshan - Sacred Live Pooja, Aarti & Vedic Astrology Worldwide',
-    description:
-      'Connect with verified Vedic pandits and certified astrologers for live rituals, aarti, and spiritual consultations in real-time. 100 free coins for all new devotees.',
+    images: [
+      {
+        url: DEFAULT_OG_IMAGE,
+        width: 1200,
+        height: 630,
+        alt: 'Param Darshan - Sacred Live Pooja, Aarti & Vedic Astrology',
+      },
+    ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Param Darshan - Sacred Live Pooja & Aarti Broadcast',
-    description:
-      'Real-time live devotional broadcasts, online pooja sankalp, and Vedic astrological consultations with verified Acharyas.',
+    images: [DEFAULT_OG_IMAGE],
   },
   icons: {
-    icon: '/logo.webp',
+    icon: [
+      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/logo.webp', type: 'image/webp' },
+    ],
     apple: '/logo.png',
   },
   robots: {
@@ -137,6 +136,7 @@ export default function RootLayout({
         legalName: 'Param Darshan',
         url: SITE_URL,
         logo: `${SITE_URL}/logo.webp`,
+        image: `${SITE_URL}${DEFAULT_OG_IMAGE}`,
         founder: [
           {
             '@type': 'Person',
@@ -182,12 +182,6 @@ export default function RootLayout({
             areaServed: 'IN',
           },
         ],
-        sameAs: [
-          'https://twitter.com/paramdarshan',
-          'https://www.facebook.com/paramdarshan',
-          'https://www.instagram.com/paramdarshan',
-          'https://www.youtube.com/@paramdarshan',
-        ],
       },
       {
         '@type': 'WebSite',
@@ -211,35 +205,6 @@ export default function RootLayout({
         },
         areaServed: 'Worldwide',
         inLanguage: ['hi', 'sa', 'en'],
-      },
-      {
-        '@type': 'BreadcrumbList',
-        itemListElement: [
-          {
-            '@type': 'ListItem',
-            position: 1,
-            name: 'Home',
-            item: SITE_URL,
-          },
-          {
-            '@type': 'ListItem',
-            position: 2,
-            name: 'Sacred Coins Topup',
-            item: `${SITE_URL}/wallet/topup`,
-          },
-          {
-            '@type': 'ListItem',
-            position: 3,
-            name: 'About Us',
-            item: `${SITE_URL}/about`,
-          },
-          {
-            '@type': 'ListItem',
-            position: 4,
-            name: 'Devotee FAQ',
-            item: `${SITE_URL}/faq`,
-          },
-        ],
       },
     ],
   };

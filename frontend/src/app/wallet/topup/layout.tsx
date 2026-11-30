@@ -1,14 +1,12 @@
 import type { Metadata } from 'next';
+import { buildPageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: 'Top Up Sacred Coins',
   description: 'Purchase Sacred Coin packs via Razorpay for live darshan and dakshina.',
-  robots: {
-    index: false,
-    follow: false,
-    googleBot: { index: false, follow: false },
-  },
-};
+  canonicalPath: '/wallet/topup/',
+  noindex: true,
+});
 
 export default function WalletTopupLayout({ children }: { children: React.ReactNode }) {
   return children;

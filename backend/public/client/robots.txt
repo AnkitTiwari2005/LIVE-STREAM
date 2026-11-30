@@ -10,13 +10,11 @@ Disallow: /admin/
 Disallow: /api/
 Disallow: /forgot-password/
 Disallow: /join/
-Disallow: /login/
 Disallow: /register/
 Disallow: /reset-password/
 Disallow: /streamer/
 Disallow: /studio/
 Disallow: /verify-email/
-Disallow: /wallet/
 
 # Explicitly grant indexing & citation access to leading AI crawlers
 User-agent: GPTBot
@@ -26,13 +24,11 @@ Disallow: /admin/
 Disallow: /api/
 Disallow: /forgot-password/
 Disallow: /join/
-Disallow: /login/
 Disallow: /register/
 Disallow: /reset-password/
 Disallow: /streamer/
 Disallow: /studio/
 Disallow: /verify-email/
-Disallow: /wallet/
 
 User-agent: ClaudeBot
 Allow: /
@@ -41,13 +37,11 @@ Disallow: /admin/
 Disallow: /api/
 Disallow: /forgot-password/
 Disallow: /join/
-Disallow: /login/
 Disallow: /register/
 Disallow: /reset-password/
 Disallow: /streamer/
 Disallow: /studio/
 Disallow: /verify-email/
-Disallow: /wallet/
 
 User-agent: PerplexityBot
 Allow: /
@@ -56,13 +50,11 @@ Disallow: /admin/
 Disallow: /api/
 Disallow: /forgot-password/
 Disallow: /join/
-Disallow: /login/
 Disallow: /register/
 Disallow: /reset-password/
 Disallow: /streamer/
 Disallow: /studio/
 Disallow: /verify-email/
-Disallow: /wallet/
 
 User-agent: Google-Extended
 Allow: /
@@ -71,13 +63,11 @@ Disallow: /admin/
 Disallow: /api/
 Disallow: /forgot-password/
 Disallow: /join/
-Disallow: /login/
 Disallow: /register/
 Disallow: /reset-password/
 Disallow: /streamer/
 Disallow: /studio/
 Disallow: /verify-email/
-Disallow: /wallet/
 
 User-agent: Applebot-Extended
 Allow: /
@@ -86,14 +76,13 @@ Disallow: /admin/
 Disallow: /api/
 Disallow: /forgot-password/
 Disallow: /join/
-Disallow: /login/
 Disallow: /register/
 Disallow: /reset-password/
 Disallow: /streamer/
 Disallow: /studio/
 Disallow: /verify-email/
-Disallow: /wallet/
 
-# Sitemaps & Machine-Readable AI Knowledge Manifest
+User-agent: Googlebot
+Allow: /
+
 Sitemap: https://paramdarshan.com/sitemap.xml
-Sitemap: https://paramdarshan.com/llms.txt

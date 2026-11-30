@@ -116,7 +116,7 @@ export default function CreateStreamPage() {
 
   const handleSwitchAccount = () => {
     purgeClientSession();
-    window.location.href = '/login?redirect=/studio/create';
+    window.location.href = '/login/?redirect=/studio/create/';
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

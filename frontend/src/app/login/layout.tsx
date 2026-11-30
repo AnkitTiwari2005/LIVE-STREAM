@@ -1,14 +1,12 @@
 import type { Metadata } from 'next';
+import { buildPageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: 'Sign In',
   description: 'Sign in to your Param Darshan devotee or broadcaster account.',
-  robots: {
-    index: false,
-    follow: false,
-    googleBot: { index: false, follow: false },
-  },
-};
+  canonicalPath: '/login/',
+  noindex: true,
+});
 
 export default function LoginLayout({ children }: { children: React.ReactNode }) {
   return children;

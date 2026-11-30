@@ -202,6 +202,19 @@ const ok = (c: any, m: string) => {
     'COOP allows payment popups and robots.txt leaves /login/ and /wallet/ crawlable with X-Robots-Tag noindex',
   );
 
+  // 10. Dynamic sitemap.xml & llms.txt include curated pandit profiles and public catalog without duplicate schedule links
+  const llmsBlock = mainSrc.slice(
+    mainSrc.indexOf("expressApp.get('/llms.txt'"),
+    mainSrc.indexOf("expressApp.get('/sitemap.xml'"),
+  );
+  ok(
+    /rohit-tiwari/.test(mainSrc) &&
+      /nandkishor-tripathi/.test(mainSrc) &&
+      /\$\{siteOrigin\}\/pooja\//.test(llmsBlock) &&
+      (llmsBlock.match(/\]\(\$\{siteOrigin\}\/schedule\/\)/g) || []).length === 1,
+    'sitemap.xml includes curated pandit slugs and llms.txt covers /pooja/ cleanly without duplicate /schedule/',
+  );
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();

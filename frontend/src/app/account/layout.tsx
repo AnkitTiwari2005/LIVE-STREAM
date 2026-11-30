@@ -1,14 +1,12 @@
 import type { Metadata } from 'next';
+import { buildPageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: 'Account & Security Settings',
   description: 'Manage your Param Darshan profile, two-factor authentication, and DPDP privacy controls.',
-  robots: {
-    index: false,
-    follow: false,
-    googleBot: { index: false, follow: false },
-  },
-};
+  canonicalPath: '/account/',
+  noindex: true,
+});
 
 export default function AccountLayout({ children }: { children: React.ReactNode }) {
   return children;

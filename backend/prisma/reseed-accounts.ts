@@ -134,12 +134,12 @@ async function main() {
     {
       name: 'Rajesh Patel',
       email: 'rajesh.patel@shubhdarshan.com',
-      avatarUrl: '/images/avatar-devotee-1.webp',
+      avatarUrl: null as string | null,
     },
     {
       name: 'Priya Sharma',
       email: 'priya.sharma@shubhdarshan.com',
-      avatarUrl: '/images/avatar-devotee-2.webp',
+      avatarUrl: null as string | null,
     },
   ];
 

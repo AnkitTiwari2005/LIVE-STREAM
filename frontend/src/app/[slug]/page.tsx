@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { buildPageMetadata } from '@/lib/seo';
 import StaticCMSClient from './StaticCMSClient';
 
 const CMS_METADATA: Record<string, { title: string; description: string }> = {
@@ -41,16 +42,18 @@ export async function generateMetadata({
   const { slug } = await Promise.resolve(params);
   const meta = CMS_METADATA[slug];
   if (meta) {
-    return {
+    return buildPageMetadata({
       title: meta.title,
       description: meta.description,
-      alternates: { canonical: `/${slug}/` },
-    };
+      canonicalPath: `/${slug}/`,
+    });
   }
-  return {
+  return buildPageMetadata({
     title: 'Policy & Platform Information',
     description: 'Legal notices, policies, and official Param Darshan documentation.',
-  };
+    canonicalPath: `/${slug}/`,
+    noindex: true,
+  });
 }
 
 // R-06 / M-02: Dedicated static pages exist at app/about, terms, privacy, refund,

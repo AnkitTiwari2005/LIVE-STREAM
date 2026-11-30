@@ -154,9 +154,9 @@ export default function LoginPage() {
               <img src="/logo.webp" alt={L('Param Darshan', 'परम दर्शन')} className="w-10 h-10 object-contain drop-shadow" />
             </span>
           </div>
-          <h2 className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-tight">
+          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-tight">
             {tempToken ? L('Two-Factor Authentication', 'द्वि-स्तरीय सुरक्षा (2FA)') : L('Welcome to Param Darshan', 'परम दर्शन में आपका स्वागत है')}
-          </h2>
+          </h1>
           <p className="text-stone-400 text-xs mt-1.5 leading-relaxed">
             {tempToken
               ? L('Enter the 6-digit code from your Authenticator app', 'अपने ऑथेंटिकेटर ऐप से 6-अंकीय कोड दर्ज करें')

@@ -1,15 +1,13 @@
 import type { Metadata } from 'next';
+import { buildPageMetadata } from '@/lib/seo';
 import StreamPlayerClient from './StreamPlayerClient';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: 'Live Darshan Stream',
   description: 'Watch real-time sacred darshan, chant together, and offer dakshina on Param Darshan.',
-  robots: {
-    index: false,
-    follow: false,
-    googleBot: { index: false, follow: false },
-  },
-};
+  canonicalPath: '/stream/demo/',
+  noindex: true,
+});
 
 export async function generateStaticParams() {
   return [{ id: 'demo' }];

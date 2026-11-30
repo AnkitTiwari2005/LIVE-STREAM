@@ -872,7 +872,7 @@ function SevaBookingFlow({
               {/* Action Buttons */}
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
                 <Link
-                  href="/account#bookings"
+                  href="/account/#bookings"
                   onClick={handleResetAndClose}
                   className="w-full sm:w-auto px-6 py-2.5 rounded-full bg-gold hover:bg-gold-deep text-obsidian font-bold text-xs shadow-lg transition flex items-center justify-center gap-1.5"
                 >

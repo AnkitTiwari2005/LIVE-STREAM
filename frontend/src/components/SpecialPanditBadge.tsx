@@ -52,6 +52,7 @@ export function SpecialPanditBadge({
       {showIcon && (
         <span className="relative flex items-center justify-center text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.6)]">
           <svg
+            aria-hidden="true"
             className={sizeStyles.crown}
             viewBox="0 0 24 24"
             fill="currentColor"
@@ -69,7 +70,7 @@ export function SpecialPanditBadge({
       </span>
 
       {/* Trailing sparkle icon */}
-      <Sparkles className={`${sizeStyles.icon} text-amber-400 animate-pulse shrink-0`} />
+      <Sparkles aria-hidden="true" className={`${sizeStyles.icon} text-amber-400 animate-pulse shrink-0`} />
     </div>
   );
 }

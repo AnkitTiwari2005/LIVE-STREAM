@@ -564,22 +564,21 @@ export default function PanditProfileClient() {
           setLoading(false);
           return;
         }
-      } catch (err: any) {
-        // Fallback check against curated lineage tradition items
-        if (curated) {
-          if (!isMounted) return;
-          setPandit(curated);
-          setFollowerCount(curated.followerCount);
-          setLoading(false);
-          return;
-        }
-
-        // Neither real profile nor valid curated tradition: 404
-        if (!isMounted) return;
-        setNotFound(true);
-        setPandit(null);
-        setLoading(false);
+      } catch {
+        // Fall through cleanly to curated profile or 404 state below.
       }
+
+      if (!isMounted) return;
+      if (curated) {
+        setPandit(curated);
+        setFollowerCount(curated.followerCount);
+        setLoading(false);
+        return;
+      }
+
+      setNotFound(true);
+      setPandit(null);
+      setLoading(false);
     }
 
     loadProfile();

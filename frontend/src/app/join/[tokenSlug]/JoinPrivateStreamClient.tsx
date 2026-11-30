@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
   LiveKitRoom,
@@ -469,13 +470,13 @@ export default function JoinPrivateStreamClient() {
                 <span>{error}</span>
               </div>
               {(error.includes('logged into your account') || error.includes('Unauthorized')) && (
-                <a
-                  href={`/login?redirect=/join/${tokenSlug}`}
+                <Link
+                  href={`/login/?redirect=${encodeURIComponent(`/join/${tokenSlug}/`)}`}
                   className="mt-1 text-center py-2 px-3 bg-gold hover:bg-gold-deep text-obsidian font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5"
                 >
                   <PranamIcon size={16} />
                   <span>{L('Sign In to Devotee Account', 'भक्त खाते में लॉगिन करें')}</span>
-                </a>
+                </Link>
               )}
             </div>
           )}

@@ -21,6 +21,7 @@ export function OmIcon({ size = 24, className = '', ...props }: IconProps) {
       viewBox="0 0 48 48"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
       className={`inline-block flex-shrink-0 ${className}`}
       {...props}
     >
@@ -77,6 +78,7 @@ export function DiyaIcon({ size = 24, className = '', ...props }: IconProps) {
       viewBox="0 0 48 48"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
       className={`inline-block flex-shrink-0 ${className}`}
       {...props}
     >
@@ -132,6 +134,7 @@ export function CoinIcon({ size = 24, className = '', ...props }: IconProps) {
       viewBox="0 0 48 48"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
       className={`inline-block flex-shrink-0 ${className}`}
       {...props}
     >
@@ -176,6 +179,7 @@ export function PranamIcon({ size = 24, className = '', ...props }: IconProps) {
       viewBox="0 0 48 48"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
       className={`inline-block flex-shrink-0 ${className}`}
       {...props}
     >
@@ -222,6 +226,7 @@ export function BellIcon({ size = 24, className = '', ...props }: IconProps) {
       viewBox="0 0 48 48"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
       className={`inline-block flex-shrink-0 ${className}`}
       {...props}
     >
@@ -262,6 +267,7 @@ export function LotusIcon({ size = 24, className = '', ...props }: IconProps) {
       viewBox="0 0 48 48"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
       className={`inline-block flex-shrink-0 ${className}`}
       {...props}
     >
@@ -306,6 +312,7 @@ export function ConchIcon({ size = 24, className = '', ...props }: IconProps) {
       viewBox="0 0 48 48"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
       className={`inline-block flex-shrink-0 ${className}`}
       {...props}
     >
@@ -353,6 +360,7 @@ export function VerifiedPanditBadge({ size = 18, className = '', ...props }: Ico
       viewBox="0 0 24 24"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
       className={`inline-block flex-shrink-0 ${className}`}
       {...props}
     >
@@ -394,6 +402,7 @@ export function AartiThaliIcon({ size = 24, className = '', ...props }: IconProp
       viewBox="0 0 48 48"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
       className={`inline-block flex-shrink-0 ${className}`}
       {...props}
     >

@@ -1,13 +1,14 @@
 import React from 'react';
 import type { Metadata } from 'next';
+import { buildPageMetadata } from '@/lib/seo';
 import { TermsContent } from '@/components/LegalPagesClient';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: 'Terms of Service',
   description:
-    'Terms and Conditions for using Param Darshan live devotional streaming, Vedic pooja sessions, and astrological consultations under the Information Technology Act, 2000.',
-  alternates: { canonical: '/terms/' },
-};
+    'Terms of Service for Param Darshan live devotional streaming, Vedic pooja bookings, Sacred Coins, and consultations under the Indian IT Act, 2000.',
+  canonicalPath: '/terms/',
+});
 
 export default function TermsPage() {
   return <TermsContent />;

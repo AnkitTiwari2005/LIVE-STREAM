@@ -137,7 +137,7 @@ async function bootstrap() {
   // Keep auth, wallet, studio, and admin routes out of search indexes without blocking
   // payment-gateway compliance crawlers from verifying /login/ and /wallet/topup/ in robots.txt.
   const NOINDEX_ROUTE_RE =
-    /^\/(?:account|admin|forgot-password|join|login|register|reset-password|streamer|studio|verify-email|wallet)(?:\/|$)/i;
+    /^\/(?:account|admin|forgot-password|join|login|notice|register|reset-password|stream|streamer|studio|verify-email|wallet)(?:\/|$)/i;
   expressApp.use((req: any, res: any, next: any) => {
     if ((req.method === 'GET' || req.method === 'HEAD') && NOINDEX_ROUTE_RE.test(req.path || '')) {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -207,13 +207,19 @@ Sitemap: ${siteOrigin}/sitemap.xml
 
 ## Core Services & Pages
 - [Live Darshan Broadcasts](${siteOrigin}/): Real-time WebRTC and HLS live streams from registered temples and spiritual sanctuaries.
+- [Sacred Poojas & Catalog](${siteOrigin}/pooja/): Interactive online pooja ceremonies, Rudrabhishek, Havans, and sankalp offerings.
+- [Live Pooja & Aarti Schedule](${siteOrigin}/schedule/): Daily live aarti, havan yagya, and Vedic anushthan schedule.
 - [Free Vedic Kundli & Charts](${siteOrigin}/kundli/): Free instant Janam Kundli, Lagna (D1) and Navamsa (D9) SVG charts, and client-side PDF export.
-- [Sacred Poojas & Schedule](${siteOrigin}/schedule/): Daily live aarti, havan yagya, and Vedic anushthan schedule.
-- [Verified Vedic Pandits](${siteOrigin}/schedule/): Verified Acharyas and priests with authentic credentials and lineage.
+- [About Param Darshan & Founders](${siteOrigin}/about/): Founded in Delhi by Pt. Rohit Tiwari and Pt. Santosh Kumar Shastri.
+- [Pt. Rohit Tiwari Profile](${siteOrigin}/pandit/rohit-tiwari/): Jyotishacharya, matrimonial advisor, and Vedic astrology consultations.
+- [Pt. Santosh Kumar Shastri Profile](${siteOrigin}/pandit/santosh-shastri/): Jyotish, Vastu Shastra, and Kundli Milan specialist.
 - [Devotee Help & FAQ](${siteOrigin}/faq/): Frequently asked questions on sacred coins, pooja bookings, and technical support.
 - [Contact Support](${siteOrigin}/contact/): Customer care (+91-92122-83098, WhatsApp +91-96708-42038, Email paramdarshan.com@gmail.com), Acharya onboarding, and platform inquiries.
+- [Pandit Verification & Ethics](${siteOrigin}/pandit-guidelines/): Vedic priest credential verification standards and anti-superstition ethics code.
 - [Terms & DPDP Act 2023 Compliance](${siteOrigin}/terms/): Legal terms, 18+ age verification, and personal data protection policy.
 - [Privacy Policy](${siteOrigin}/privacy/): Digital personal data handling, encryption standards, and retention schedules.
+- [Refund & Cancellation Policy](${siteOrigin}/refund/): Sacred Coins refund and failed payment auto-reversal guidelines.
+- [Grievance Redressal Officer](${siteOrigin}/grievance/): IT Rules 2021 statutory grievance escalation channel.
 
 ## Machine-Readable Resources & APIs
 - [Sitemap XML](${siteOrigin}/sitemap.xml): Machine-readable index of all public canonical routes.
@@ -227,81 +233,45 @@ Sitemap: ${siteOrigin}/sitemap.xml
     // Removed /api/docs — it is disabled in production (ENABLE_SWAGGER gate).
     // Date is generated at request time so it stays current after deploys.
     const today = new Date().toISOString().slice(0, 10);
+    const sitemapRoutes = [
+      { loc: '/', changefreq: 'hourly', priority: '1.0' },
+      { loc: '/pooja/', changefreq: 'daily', priority: '0.9' },
+      { loc: '/schedule/', changefreq: 'hourly', priority: '0.9' },
+      { loc: '/kundli/', changefreq: 'monthly', priority: '0.8' },
+      { loc: '/about/', changefreq: 'weekly', priority: '0.8' },
+      { loc: '/faq/', changefreq: 'weekly', priority: '0.8' },
+      { loc: '/contact/', changefreq: 'monthly', priority: '0.7' },
+      { loc: '/pandit-guidelines/', changefreq: 'monthly', priority: '0.7' },
+      { loc: '/terms/', changefreq: 'monthly', priority: '0.7' },
+      { loc: '/privacy/', changefreq: 'monthly', priority: '0.7' },
+      { loc: '/refund/', changefreq: 'monthly', priority: '0.7' },
+      { loc: '/grievance/', changefreq: 'monthly', priority: '0.7' },
+      ...[
+        'rohit-tiwari',
+        'santosh-shastri',
+        'ravi-pathak',
+        'nitin-sharma',
+        'umesh-shastri',
+        'kuber-tripathi',
+        'subhash-shastri',
+        'sumit-shastri',
+        'nandkishor-tripathi',
+      ].map((slug) => ({ loc: `/pandit/${slug}/`, changefreq: 'weekly', priority: '0.8' })),
+    ];
+    const urlEntries = sitemapRoutes
+      .map(
+        (entry) => `  <url>
+    <loc>${siteOrigin}${entry.loc}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>${entry.changefreq}</changefreq>
+    <priority>${entry.priority}</priority>
+  </url>`,
+      )
+      .join('\n');
     res.type('application/xml; charset=utf-8');
     res.send(`<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>${siteOrigin}/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>hourly</changefreq>
-    <priority>1.0</priority>
-  </url>
-  <url>
-    <loc>${siteOrigin}/pooja/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>${siteOrigin}/schedule/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>hourly</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>${siteOrigin}/kundli/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>${siteOrigin}/about/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>${siteOrigin}/faq/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>${siteOrigin}/contact/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>${siteOrigin}/pandit-guidelines/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>${siteOrigin}/terms/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>${siteOrigin}/privacy/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>${siteOrigin}/refund/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>${siteOrigin}/grievance/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
-  </url>
+${urlEntries}
 </urlset>`);
   });
 
@@ -350,11 +320,11 @@ Sacred Live Pooja, Aarti Darshan & Vedic Astrology Streaming Platform
 
 ## Key Links
 - [Live Darshan & Home](${siteOrigin}/)
-- [Free Janam Kundli](${siteOrigin}/kundli)
-- [Upcoming Pooja Schedule](${siteOrigin}/schedule)
-- [Verified Acharyas](${siteOrigin}/schedule)
-- [Devotee Support & FAQ](${siteOrigin}/faq)
-- [Terms & DPDP Compliance](${siteOrigin}/terms)
+- [Sacred Poojas & Catalog](${siteOrigin}/pooja/)
+- [Free Janam Kundli](${siteOrigin}/kundli/)
+- [Upcoming Pooja Schedule](${siteOrigin}/schedule/)
+- [Devotee Support & FAQ](${siteOrigin}/faq/)
+- [Terms & DPDP Compliance](${siteOrigin}/terms/)
 - [Support Helpline](tel:+919212283098): +91 9212283098 (Call), +91 9670842038 (WhatsApp), paramdarshan.com@gmail.com (Email)
 `);
         }
@@ -406,17 +376,22 @@ Sacred Live Pooja, Aarti Darshan & Vedic Astrology Streaming Platform
         if (fs.existsSync(joinFile)) return res.sendFile(joinFile);
       }
 
+      const sendNotFound = (response: any) => {
+        response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        const notFoundPage = path.join(clientDir, '404.html');
+        if (fs.existsSync(notFoundPage)) {
+          return response.status(404).sendFile(notFoundPage);
+        }
+        return response.status(404).send('Not Found');
+      };
+
       // Dynamic pandit profile fallback: /pandit/:id -> /pandit/rohit-tiwari/index.html
       // Explicitly 404 retired legacy demo slugs so they do not soft-fallback to another profile.
       if (cleanPath.startsWith('pandit/')) {
         const RETIRED_PANDIT_SLUGS = new Set(['aarav-sharma', 'hariram-vyas', 'vishwanath-bhatt', 'devrishi']);
         const requestedSlug = cleanPath.slice('pandit/'.length).replace(/\/+$/, '').toLowerCase();
         if (RETIRED_PANDIT_SLUGS.has(requestedSlug)) {
-          const notFoundPage = path.join(clientDir, '404.html');
-          if (fs.existsSync(notFoundPage)) {
-            return res.status(404).sendFile(notFoundPage);
-          }
-          return res.status(404).send('Not Found');
+          return sendNotFound(res);
         }
         const panditFile = path.join(clientDir, 'pandit', 'rohit-tiwari', 'index.html');
         if (fs.existsSync(panditFile)) return res.sendFile(panditFile);
@@ -438,11 +413,7 @@ Sacred Live Pooja, Aarti Darshan & Vedic Astrology Streaming Platform
       }
 
       // Clean 404 for truly missing pages (eliminates soft-404) (Goal 3)
-      const notFoundPage = path.join(clientDir, '404.html');
-      if (fs.existsSync(notFoundPage)) {
-        return res.status(404).sendFile(notFoundPage);
-      }
-      return res.status(404).send('Not Found');
+      return sendNotFound(res);
     });
   }
 
