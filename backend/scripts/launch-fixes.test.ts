@@ -192,6 +192,16 @@ const ok = (c: any, m: string) => {
     'applied 20261127000001 migration checksum preserved unchanged',
   );
 
+  // 9. Payment checkout popups and login/wallet compliance crawling remain unblocked
+  const mainSrc = fs.readFileSync(path.join(__dirname, '../src/main.ts'), 'utf8');
+  ok(
+    /same-origin-allow-popups/.test(mainSrc) &&
+      !/['"]\/login\/['"]/.test(mainSrc) &&
+      !/['"]\/wallet\/['"]/.test(mainSrc) &&
+      /X-Robots-Tag/.test(mainSrc),
+    'COOP allows payment popups and robots.txt leaves /login/ and /wallet/ crawlable with X-Robots-Tag noindex',
+  );
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();

@@ -78,6 +78,8 @@ async function bootstrap() {
   app.use(cookieParser());
   app.use(
     helmet({
+      // Allow cross-origin payment popups (Razorpay NetBanking / UPI / 3DS) to retain window lifecycle.
+      crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
@@ -132,102 +134,62 @@ async function bootstrap() {
     next();
   });
 
+  // Keep auth, wallet, studio, and admin routes out of search indexes without blocking
+  // payment-gateway compliance crawlers from verifying /login/ and /wallet/topup/ in robots.txt.
+  const NOINDEX_ROUTE_RE =
+    /^\/(?:account|admin|forgot-password|join|login|register|reset-password|streamer|studio|verify-email|wallet)(?:\/|$)/i;
+  expressApp.use((req: any, res: any, next: any) => {
+    if ((req.method === 'GET' || req.method === 'HEAD') && NOINDEX_ROUTE_RE.test(req.path || '')) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+    next();
+  });
+
   // Root Express discovery endpoints for AI agents and search engines
+  const privateDisallowLines = [
+    '/account/',
+    '/admin/',
+    '/api/',
+    '/forgot-password/',
+    '/join/',
+    '/register/',
+    '/reset-password/',
+    '/streamer/',
+    '/studio/',
+    '/verify-email/',
+  ]
+    .map((p) => `Disallow: ${p}`)
+    .join('\n');
+
   expressApp.get('/robots.txt', (_req: any, res: any) => {
     res.type('text/plain; charset=utf-8');
     // R-08: Use siteOrigin (from FRONTEND_ORIGIN env var) so search engines get the correct domain.
-    // Also disallow private/admin/api paths from indexing across general and AI crawlers.
+    // /login/ and /wallet/ remain crawlable for payment-gateway verification while using X-Robots-Tag: noindex.
     res.send(`User-agent: *
 Content-Signal: search=yes, ai-train=no
 Allow: /
-Disallow: /account/
-Disallow: /admin/
-Disallow: /api/
-Disallow: /forgot-password/
-Disallow: /join/
-Disallow: /login/
-Disallow: /register/
-Disallow: /reset-password/
-Disallow: /streamer/
-Disallow: /studio/
-Disallow: /verify-email/
-Disallow: /wallet/
+${privateDisallowLines}
 
 # Explicitly grant indexing & citation access to leading AI crawlers
 User-agent: GPTBot
 Allow: /
-Disallow: /account/
-Disallow: /admin/
-Disallow: /api/
-Disallow: /forgot-password/
-Disallow: /join/
-Disallow: /login/
-Disallow: /register/
-Disallow: /reset-password/
-Disallow: /streamer/
-Disallow: /studio/
-Disallow: /verify-email/
-Disallow: /wallet/
+${privateDisallowLines}
 
 User-agent: ClaudeBot
 Allow: /
-Disallow: /account/
-Disallow: /admin/
-Disallow: /api/
-Disallow: /forgot-password/
-Disallow: /join/
-Disallow: /login/
-Disallow: /register/
-Disallow: /reset-password/
-Disallow: /streamer/
-Disallow: /studio/
-Disallow: /verify-email/
-Disallow: /wallet/
+${privateDisallowLines}
 
 User-agent: PerplexityBot
 Allow: /
-Disallow: /account/
-Disallow: /admin/
-Disallow: /api/
-Disallow: /forgot-password/
-Disallow: /join/
-Disallow: /login/
-Disallow: /register/
-Disallow: /reset-password/
-Disallow: /streamer/
-Disallow: /studio/
-Disallow: /verify-email/
-Disallow: /wallet/
+${privateDisallowLines}
 
 User-agent: Google-Extended
 Allow: /
-Disallow: /account/
-Disallow: /admin/
-Disallow: /api/
-Disallow: /forgot-password/
-Disallow: /join/
-Disallow: /login/
-Disallow: /register/
-Disallow: /reset-password/
-Disallow: /streamer/
-Disallow: /studio/
-Disallow: /verify-email/
-Disallow: /wallet/
+${privateDisallowLines}
 
 User-agent: Applebot-Extended
 Allow: /
-Disallow: /account/
-Disallow: /admin/
-Disallow: /api/
-Disallow: /forgot-password/
-Disallow: /join/
-Disallow: /login/
-Disallow: /register/
-Disallow: /reset-password/
-Disallow: /streamer/
-Disallow: /studio/
-Disallow: /verify-email/
-Disallow: /wallet/
+${privateDisallowLines}
 
 User-agent: Googlebot
 Allow: /
