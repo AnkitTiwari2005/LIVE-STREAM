@@ -366,6 +366,7 @@ export const HI_EXACT: Record<string, string> = {
   Selected: 'चयनित',
   'Instant UPI & Net Banking': 'तुरंत UPI एवं नेट बैंकिंग',
   '100% Encrypted & Safe': '100% एन्क्रिप्टेड एवं सुरक्षित',
+  'Coin & Refund Policy': 'कॉइन एवं रिफंड नीति',
   'Low Darshan Balance:': 'दर्शन शेष कम है:',
   'Recharge Now': 'अभी रिचार्ज करें',
 

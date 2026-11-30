@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { X, CheckCircle2, Shield, Zap } from 'lucide-react';
 import { CoinIcon, DiyaIcon, PranamIcon } from '@/components/icons/SpiritualIcons';
 import {
@@ -320,12 +321,21 @@ export function CoinTopupModal({ isOpen, onClose, onSuccess, initialSku }: CoinT
                 )}
               </button>
 
-              <div className="flex items-center justify-center gap-4 text-[11px] text-stone-600 dark:text-stone-400">
-                <span className="flex items-center gap-1">
-                  <Shield className="w-3 h-3 text-emerald-700 dark:text-emerald-400" /> {L('Instant UPI & Net Banking', 'त्वरित UPI एवं नेटबैंकिंग')}
+              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] text-stone-600 dark:text-stone-400 text-center">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <Shield className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0" /> {L('Instant UPI & Net Banking', 'त्वरित UPI एवं नेटबैंकिंग')}
                 </span>
-                <span>•</span>
-                <span>{L('100% Encrypted & Safe', '100% एन्क्रिप्टेड एवं सुरक्षित')}</span>
+                <span aria-hidden="true">•</span>
+                <span className="whitespace-nowrap">{L('100% Encrypted & Safe', '100% एन्क्रिप्टेड एवं सुरक्षित')}</span>
+                <span aria-hidden="true">•</span>
+                <Link
+                  href="/refund"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-gold hover:text-gold dark:hover:text-gold-pale underline decoration-gold/50 hover:decoration-current underline-offset-2 transition-colors whitespace-nowrap"
+                >
+                  {L('Coin & Refund Policy', 'कॉइन एवं रिफंड नीति')}
+                </Link>
               </div>
             </div>
           </div>
