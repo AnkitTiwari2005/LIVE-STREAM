@@ -574,7 +574,7 @@ export default function HomeClient() {
               )}
             </div>
 
-            <h1 className="mt-5 sm:mt-6 w-full max-w-2xl font-serif text-3xl sm:text-5xl lg:text-7xl font-bold leading-[1.12] sm:leading-[1.08] tracking-tight break-words overflow-hidden text-white">
+            <h1 className="mt-5 sm:mt-6 w-full max-w-2xl font-serif text-3xl sm:text-5xl lg:text-7xl font-bold leading-[1.16] sm:leading-[1.14] pb-1 tracking-tight break-words text-white">
               {L('Sacred Vedic rituals,', 'पवित्र वैदिक अनुष्ठान,')} <br />
               <span className="gold-text italic font-serif">{L('one tap away', 'बस एक क्लिक दूर')}</span>
             </h1>
