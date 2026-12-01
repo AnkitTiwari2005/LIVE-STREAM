@@ -1,8 +1,8 @@
 import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 
-function getOptimizedDatabaseUrl(): string | undefined {
-  const rawUrl = process.env.DATABASE_URL;
+export function getOptimizedDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const rawUrl = env.DATABASE_URL;
   if (!rawUrl) return undefined;
   try {
     const parsed = new URL(rawUrl);
@@ -12,7 +12,18 @@ function getOptimizedDatabaseUrl(): string | undefined {
     // Override via DB_CONNECTION_LIMIT env var (default: 5).
     // docker-compose.yml sets it to 10 for the api process and 5 for the worker.
     if (!parsed.searchParams.has('connection_limit')) {
-      parsed.searchParams.set('connection_limit', process.env.DB_CONNECTION_LIMIT || '5');
+      parsed.searchParams.set('connection_limit', env.DB_CONNECTION_LIMIT || '5');
+    }
+    // PgBouncer / Supavisor in TRANSACTION mode (port 6543, e.g. Supabase's transaction pooler) does not support
+    // prepared statements; without pgbouncer=true Prisma fails randomly with "prepared statement \"s0\" already exists".
+    // Added automatically so a forgotten query parameter cannot take production down. (Session mode, port 5432,
+    // and direct connections are untouched.)
+    if (parsed.port === '6543' && !parsed.searchParams.has('pgbouncer')) {
+      parsed.searchParams.set('pgbouncer', 'true');
+    }
+    // Supabase poolers require TLS; make it explicit unless the operator already chose an sslmode.
+    if (/\.supabase\.(com|co)$/i.test(parsed.hostname) && !parsed.searchParams.has('sslmode')) {
+      parsed.searchParams.set('sslmode', 'require');
     }
     // Ensure pool_timeout is reasonable
     if (!parsed.searchParams.has('pool_timeout')) {
@@ -46,7 +57,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   }
 
   onModuleInit() {
-    // Warm up the Neon pool without blocking server.listen() past Hostinger's 3s Passenger window;
+    // Warm up the DB pool (Neon / Supabase) without blocking server.listen() past Hostinger's 3s Passenger window;
     // Prisma also connects lazily on the first query if one arrives mid-handshake.
     this.$connect().catch((err: any) => {
       this.logger.warn(`Prisma background connect deferred: ${err?.message || err}`);

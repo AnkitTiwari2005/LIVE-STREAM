@@ -2,13 +2,20 @@
 set -euo pipefail
 umask 077
 
-# Free-tier-friendly encrypted backup script for Neon / PostgreSQL.
-# Uses DIRECT_URL (preferred, unpooled) or DATABASE_URL — no Docker container required.
+# Free-tier-friendly encrypted backup script for Neon / Supabase / any PostgreSQL.
+# Uses DIRECT_URL, else DATABASE_URL_UNPOOLED (direct / SESSION-mode URL, preferred), else DATABASE_URL.
+# Prisma-only URL parameters (pgbouncer, connection_limit, schema, pool_timeout...) are stripped because
+# libpq tools (pg_dump/psql) reject them. NEVER point this at a transaction-mode pooler (port 6543):
+# pg_dump needs a session. On Supabase use the Session-pooler URL (port 5432).
+# Only schema "public" is dumped by default (override: PG_DUMP_SCHEMAS="public,other" or "" for everything):
+# a whole-database dump of a Supabase project also contains Supabase-managed schemas (auth, storage,
+# realtime, extensions...) that the `postgres` role cannot restore.
+# Use a pg_dump whose major version is >= the server's, and restore with a psql of the same version.
 # Recommended: run nightly at ~03:00 IST from a trusted private runner or cron and upload to Cloudflare R2 / Google Drive.
 
-DB_URL="${DIRECT_URL:-${DATABASE_URL:-}}"
+DB_URL="${DIRECT_URL:-${DATABASE_URL_UNPOOLED:-${DATABASE_URL:-}}}"
 if [ -z "${DB_URL}" ]; then
-  echo "Error: DIRECT_URL or DATABASE_URL must be set." >&2
+  echo "Error: DIRECT_URL, DATABASE_URL_UNPOOLED or DATABASE_URL must be set." >&2
   exit 1
 fi
 
@@ -34,11 +41,30 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Strip channel_binding param if older local libpq clients reject it.
-CLEAN_URL=$(printf '%s' "${DB_URL}" | sed -E 's/([?&])channel_binding=[^&]*&?/\1/g; s/[?&]$//')
+# Strip URL parameters that only Prisma understands (libpq: "invalid URI query parameter"), plus channel_binding.
+strip_prisma_params() {
+  printf '%s' "$1" | sed -E ':a; s/([?&])(channel_binding|pgbouncer|connection_limit|pool_timeout|schema|statement_cache_size|socket_timeout)=[^&]*&?/\1/; ta; s/[?&]$//'
+}
+CLEAN_URL=$(strip_prisma_params "${DB_URL}")
 
-echo "[$(date -u)] Dumping Neon database (compressed)..."
-pg_dump "${CLEAN_URL}" --no-owner --no-privileges --clean --if-exists | gzip -9 > "${TMP_GZ}"
+SCHEMA_ARGS=()
+IFS=',' read -r -a _schemas <<< "${PG_DUMP_SCHEMAS-public}"
+for sch in "${_schemas[@]}"; do
+  [ -n "${sch}" ] && SCHEMA_ARGS+=("--schema=${sch}")
+done
+
+# pg_dump (15+) emits CREATE/DROP SCHEMA public and its COMMENT; on a database that already has "public"
+# (every Neon/Supabase DB) that aborts the restore - or, with --clean, would drop the managed public schema.
+# The schema is never ours to create or drop, so those statements are removed from the dump.
+echo "[$(date -u)] Dumping database (compressed)..."
+pg_dump "${CLEAN_URL}" "${SCHEMA_ARGS[@]}" --no-owner --no-privileges --clean --if-exists \
+  | sed -E '/^(CREATE|DROP) SCHEMA (IF EXISTS )?"?public"?;$/d; /^COMMENT ON SCHEMA "?public"? /d' \
+  | gzip -9 > "${TMP_GZ}"
+gzip -t "${TMP_GZ}"
+if [ "$(gzip -dc "${TMP_GZ}" | grep -c '^CREATE TABLE ')" -lt 1 ]; then
+  echo "Error: dump contains no tables - refusing to keep an empty backup." >&2
+  exit 1
+fi
 
 if [ -n "${BACKUP_PUBLIC_KEY:-}" ]; then
   if ! command -v age >/dev/null 2>&1; then

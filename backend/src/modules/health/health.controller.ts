@@ -24,7 +24,10 @@ export class HealthController {
       await this.prisma.$queryRaw`SELECT 1`;
     } catch (e: any) {
       // B-28: Return HTTP 503 Service Unavailable when database is unreachable
-      throw new ServiceUnavailableException({ status: 'unready', error: e.message });
+      // Log the real reason server-side; the endpoint is public (cron monitors, load balancers) so never echo
+      // Prisma's message - it can contain the database host/port.
+      this.logger.error(`Readiness check failed: ${e?.message || e}`);
+      throw new ServiceUnavailableException({ status: 'unready', error: 'database unreachable' });
     }
     const pending = await findPendingMigrations(this.prisma);
     if (pending && pending.length > 0) {
