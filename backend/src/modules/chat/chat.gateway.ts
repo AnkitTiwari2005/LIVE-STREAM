@@ -220,25 +220,40 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     }
   }
 
+  private async ensureClientAuth(client: Socket) {
+    if (client.data?.authPromise) {
+      await client.data.authPromise.catch(() => null);
+    }
+    return client.data?.user ?? null;
+  }
+
   async handleConnection(client: Socket) {
-    const origin = client.handshake.headers?.origin as string | undefined;
-    // Socket.IO's first (polling) handshake is a same-origin GET, and browsers do NOT send an Origin header on
-    // same-origin GETs - so a missing Origin must not drop the cookie. A cross-site request always carries
-    // Origin (validated below) or, failing that, Sec-Fetch-Site: cross-site / same-site, which we refuse.
-    const fetchSite = String(client.handshake.headers?.['sec-fetch-site'] || '').toLowerCase();
-    const crossSiteNoOrigin = !origin && (fetchSite === 'cross-site' || fetchSite === 'same-site');
-    const cookieToken =
-      !crossSiteNoOrigin && isAllowedSocketOrigin(origin)
-        ? extractCookieValue(client.handshake.headers?.cookie as string | undefined, 'access_token')
-        : undefined;
-    const token =
-      client.handshake.auth?.token ||
-      (client.handshake.headers?.authorization as string)?.replace('Bearer ', '') ||
-      cookieToken;
-    client.data.user = await this.resolveVerifiedSocketUser(token);
     client.data.joinedStreams = new Set<string>();
     client.data.sessionIds = {} as Record<string, string>;
-    if (client.data.user?.sub) client.join(`user:${client.data.user.sub}`);
+    const authPromise = (async () => {
+      const origin = client.handshake.headers?.origin as string | undefined;
+      // Socket.IO's first (polling) handshake is a same-origin GET, and browsers do NOT send an Origin header on
+      // same-origin GETs - so a missing Origin must not drop the cookie. A cross-site request always carries
+      // Origin (validated below) or, failing that, Sec-Fetch-Site: cross-site / same-site, which we refuse.
+      const fetchSite = String(client.handshake.headers?.['sec-fetch-site'] || '').toLowerCase();
+      const crossSiteNoOrigin = !origin && (fetchSite === 'cross-site' || fetchSite === 'same-site');
+      const cookieToken =
+        !crossSiteNoOrigin && isAllowedSocketOrigin(origin)
+          ? extractCookieValue(client.handshake.headers?.cookie as string | undefined, 'access_token')
+          : undefined;
+      const token =
+        client.handshake.auth?.token ||
+        (client.handshake.headers?.authorization as string)?.replace('Bearer ', '') ||
+        cookieToken;
+      const verified = await this.resolveVerifiedSocketUser(token);
+      if (client.data && !(client as any).disconnected) {
+        client.data.user = verified;
+        if (verified?.sub) client.join(`user:${verified.sub}`);
+      }
+      return verified;
+    })();
+    client.data.authPromise = authPromise;
+    await authPromise;
   }
 
   private async getStreamRow(streamId: string) {
@@ -349,6 +364,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
   }
 
   async handleDisconnect(client: Socket) {
+    await this.ensureClientAuth(client);
     // One socket can join several streams (tab navigation): release the presence of EVERY one of them,
     // not only the last (client.data.streamId), or the earlier streams keep a ghost viewer forever.
     const tracked: Map<string, string> | undefined = client.data?.presence;
@@ -386,6 +402,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { streamId: string; sessionId?: string },
   ) {
+    await this.ensureClientAuth(client);
     const { streamId } = data;
     if (!streamId) return;
 
@@ -530,7 +547,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { streamId: string },
   ) {
-    const user = client.data.user;
+    const user = await this.ensureClientAuth(client);
     if (!user || !data?.streamId) return;
 
     const { streamId } = data;
@@ -551,7 +568,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { streamId: string; message: string; guestName?: string; token?: string },
   ) {
-    let user = client.data.user;
+    let user = await this.ensureClientAuth(client);
 
     // Fallback: If socket connected before login token was available, verify cleanly against active DB user
     if (!user && (data as any)?.token) {
@@ -685,6 +702,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { streamId: string; emoji: string },
   ) {
+    await this.ensureClientAuth(client);
     const { streamId, emoji } = data;
     const allowedEmojis = [
       'diya', 'lotus', 'pranam', 'bell', 'om', 'conch',
@@ -740,7 +758,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { streamId: string; messageId: string },
   ) {
-    const user = client.data.user;
+    const user = await this.ensureClientAuth(client);
     if (!user || !data?.streamId || !data?.messageId) return;
 
     const stream = await this.prisma.stream.findUnique({ where: { id: data.streamId } });
@@ -765,7 +783,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { streamId: string; messageId: string },
   ) {
-    const user = client.data.user;
+    const user = await this.ensureClientAuth(client);
     if (!user || !data?.streamId || !data?.messageId) return;
 
     const stream = await this.prisma.stream.findUnique({ where: { id: data.streamId } });
@@ -791,7 +809,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { streamId: string; targetUserId: string; durationMinutes?: number },
   ) {
-    const user = client.data.user;
+    const user = await this.ensureClientAuth(client);
     if (!user || !data?.streamId || !data?.targetUserId) return;
 
     const stream = await this.prisma.stream.findUnique({ where: { id: data.streamId } });
@@ -898,7 +916,8 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
 
   @SubscribeMessage('video:request')
   async handleVideoRequest(@ConnectedSocket() client: Socket, @MessageBody() data: { streamId: string; cancel?: boolean }) {
-    const userId = client.data.user?.sub;
+    const verifiedUser = await this.ensureClientAuth(client);
+    const userId = verifiedUser?.sub;
     const streamId = data?.streamId;
     if (!userId || typeof streamId !== 'string' || !client.data.joinedStreams?.has(streamId)) return;
     if (data.cancel) {
@@ -922,7 +941,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
 
   @SubscribeMessage('video:requests:list')
   async handleVideoRequestsList(@ConnectedSocket() client: Socket, @MessageBody() data: { streamId: string }) {
-    const user = client.data.user;
+    const user = await this.ensureClientAuth(client);
     if (!user || typeof data?.streamId !== 'string') return;
     const st = await this.prisma.stream.findUnique({ where: { id: data.streamId }, select: { streamerId: true } });
     if (!st || (st.streamerId !== user.sub && user.role !== UserRole.ADMIN)) return;

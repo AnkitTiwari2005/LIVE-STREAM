@@ -5,7 +5,14 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Video, Calendar, AlertCircle, LogIn, Sparkles, UserCheck, Lock } from 'lucide-react';
 import { OmIcon, DiyaIcon, PranamIcon } from '@/components/icons/SpiritualIcons';
-import { getClientSessionUser, hasClientSession, purgeClientSession } from '@/lib/auth-session';
+import { Studio2FABanner } from '@/components/Studio2FABanner';
+import {
+  getAccountCapabilities,
+  getClientSessionUser,
+  hasClientSession,
+  purgeClientSession,
+  setClientSession,
+} from '@/lib/auth-session';
 import { useLang } from '@/lib/i18n/context';
 import { translateCategoryLabel } from '@/lib/i18n/format';
 
@@ -34,10 +41,20 @@ export default function CreateStreamPage() {
   const [needsSignIn, setNeedsSignIn] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [isViewerRole, setIsViewerRole] = useState(false);
+  const [requires2FA, setRequires2FA] = useState(false);
+  const [isPureAdminNotice, setIsPureAdminNotice] = useState(false);
   const [activeLiveStream, setActiveLiveStream] = useState<any>(null);
   const [endingActive, setEndingActive] = useState(false);
 
   useEffect(() => {
+    const applyUserCapabilities = (user: any) => {
+      setCurrentUser(user);
+      const { isApprovedPandit, isViewer, isAdmin, isPureAdmin } = getAccountCapabilities(user);
+      setIsViewerRole(isViewer || (!isApprovedPandit && !isAdmin));
+      setIsPureAdminNotice(isPureAdmin);
+      setRequires2FA(Boolean(isAdmin && !user?.isTwoFactorEnabled));
+    };
+
     // Check logged in user state
     if (typeof window !== 'undefined') {
       const parsedUser = getClientSessionUser();
@@ -52,10 +69,29 @@ export default function CreateStreamPage() {
         return;
       }
 
-      setCurrentUser(parsedUser);
-      if (parsedUser.role === 'VIEWER') {
-        setIsViewerRole(true);
-      }
+      applyUserCapabilities(parsedUser);
+
+      // Sync fresh capabilities & 2FA status from /auth/me so enabling 2FA takes effect immediately
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
+      fetch(`${apiUrl}/auth/me?_t=${Date.now()}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      })
+        .then((res) => {
+          if (res.status === 401) {
+            purgeClientSession();
+            setNeedsSignIn(true);
+            return null;
+          }
+          return res.ok ? res.json() : null;
+        })
+        .then((freshUser) => {
+          if (freshUser) {
+            setClientSession(freshUser);
+            applyUserCapabilities(freshUser);
+          }
+        })
+        .catch(() => {});
     }
 
     async function checkActiveLiveStream() {
@@ -169,6 +205,23 @@ export default function CreateStreamPage() {
           return;
         }
         if (res.status === 403) {
+          const { isApprovedPandit, isAdmin } = getAccountCapabilities(currentUser);
+          const msg = String(data?.message || '');
+          if (isAdmin && (/two-factor|2fa/i.test(msg) || !currentUser?.isTwoFactorEnabled)) {
+            setRequires2FA(true);
+            setError(null);
+            return;
+          }
+          if (isApprovedPandit || isAdmin) {
+            setError(
+              msg ||
+                L(
+                  'Broadcast creation was blocked for this account. Please verify your security settings and try again.',
+                  'इस खाते के लिए प्रसारण बनाना अवरुद्ध किया गया। कृपया अपनी सुरक्षा सेटिंग्स जाँचकर पुनः प्रयास करें।',
+                ),
+            );
+            return;
+          }
           setError(
             L(
               'Access denied: Broadcaster privileges are reserved for verified Pandits and Acharyas.',
@@ -274,8 +327,29 @@ export default function CreateStreamPage() {
           </div>
         )}
 
+        {/* Mandatory Admin 2FA Banner (Option 2: never mislabel ADMIN · PANDIT JI as Devotee) */}
+        {requires2FA && !needsSignIn && <Studio2FABanner className="mb-6" />}
+
+        {/* Pure Admin Notice (Admin account without approved Pandit KYC) */}
+        {isPureAdminNotice && !requires2FA && !isViewerRole && (
+          <div className="mb-6 p-4 rounded-2xl bg-amber-950/60 border border-amber-700/60 text-amber-200 text-xs flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold text-amber-300 block mb-0.5">
+                {L('Pandit Profile Not Linked', 'पंडित प्रोफ़ाइल लिंक नहीं है')}
+              </span>
+              <span>
+                {L(
+                  'This administrator account does not yet have an approved Pandit Ji profile to host broadcasts.',
+                  'इस एडमिन खाते से प्रसारण शुरू करने के लिए स्वीकृत पंडित जी प्रोफ़ाइल अभी सक्रिय नहीं है।',
+                )}
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Devotee Role Warning Banner */}
-        {isViewerRole && (
+        {isViewerRole && !requires2FA && (
           <div className="mb-6 p-4 rounded-2xl bg-amber-950/60 border border-amber-700/60 text-amber-200 text-xs flex flex-col gap-3">
             <div className="flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
@@ -314,7 +388,7 @@ export default function CreateStreamPage() {
           </div>
         )}
 
-        {error && !isViewerRole && (
+        {error && !isViewerRole && !requires2FA && (
           <div className="mb-6 p-4 rounded-xl bg-red-950/80 border border-red-800 text-red-200 text-xs flex flex-col gap-2">
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
@@ -541,7 +615,7 @@ export default function CreateStreamPage() {
 
           <button
             type="submit"
-            disabled={loading || isViewerRole}
+            disabled={loading || isViewerRole || requires2FA}
             className="w-full mt-4 py-3.5 bg-gold hover:bg-gold-deep text-obsidian font-bold rounded-full text-xs sm:text-sm shadow-xl shadow-gold/20 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
           >
             {startMode === 'LATER' ? <Calendar className="w-[18px] h-[18px]" /> : <DiyaIcon size={18} />}

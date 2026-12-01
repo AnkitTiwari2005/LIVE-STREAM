@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { OmIcon, DiyaIcon, PranamIcon } from '@/components/icons/SpiritualIcons';
 import { apiFetch } from '@/lib/api';
+import { getAccountCapabilities, getClientSessionUser } from '@/lib/auth-session';
+import { Studio2FABanner } from '@/components/Studio2FABanner';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useLang } from '@/lib/i18n/context';
@@ -52,6 +54,7 @@ export default function MyStreamsPage() {
   const [pastStreams, setPastStreams] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [requires2FA, setRequires2FA] = useState(false);
 
   // Edit Stream Modal state
   const [editStream, setEditStream] = useState<any | null>(null);
@@ -66,13 +69,37 @@ export default function MyStreamsPage() {
   const loadStreams = async () => {
     setLoading(true);
     setError(null);
+    setRequires2FA(false);
     try {
-      const [mine, past] = await Promise.all([
-        apiFetch('/streams/streamer/mine').catch(() => []),
-        apiFetch('/streams/streamer/past').catch(() => []),
+      const user = getClientSessionUser();
+      const { isAdmin } = getAccountCapabilities(user);
+      if (isAdmin && !user?.isTwoFactorEnabled) {
+        setRequires2FA(true);
+      }
+
+      const [mineRes, pastRes] = await Promise.allSettled([
+        apiFetch('/streams/streamer/mine'),
+        apiFetch('/streams/streamer/past'),
       ]);
-      setMyStreams(mine);
-      setPastStreams(past);
+
+      const forbiddenErr = [mineRes, pastRes].find(
+        (r) => r.status === 'rejected' && (r.reason as any)?.status === 403,
+      ) as PromiseRejectedResult | undefined;
+
+      if (forbiddenErr) {
+        const msg = String((forbiddenErr.reason as any)?.message || '');
+        if (/two-factor|2fa/i.test(msg) || isAdmin) {
+          setRequires2FA(true);
+        } else {
+          setError(msg || L('Access denied', 'प्रवेश अस्वीकृत'));
+        }
+        setMyStreams([]);
+        setPastStreams([]);
+        return;
+      }
+
+      setMyStreams(mineRes.status === 'fulfilled' && Array.isArray(mineRes.value) ? mineRes.value : []);
+      setPastStreams(pastRes.status === 'fulfilled' && Array.isArray(pastRes.value) ? pastRes.value : []);
     } catch (err: any) {
       setError(err.message || L('Failed to load broadcasts', 'प्रसारण लोड नहीं हो सके'));
     } finally {
@@ -173,6 +200,8 @@ export default function MyStreamsPage() {
             <span>{L('Create New Broadcast', 'नया प्रसारण बनाएँ')}</span>
           </Link>
         </div>
+
+        {requires2FA && <Studio2FABanner className="mb-6" />}
 
         {error && (
           <div className="mb-6 p-4 rounded-2xl bg-red-950/80 border border-red-800 text-red-200 text-xs flex items-center gap-2">

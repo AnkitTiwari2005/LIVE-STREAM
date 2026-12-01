@@ -49,6 +49,7 @@ import {
   VideoOff,
   MicOff,
   Hand,
+  X,
 } from 'lucide-react';
 import { KickViewerModal } from '@/components/KickViewerModal';
 import {
@@ -117,7 +118,9 @@ export default function StudioClient() {
   const [viewerCount, setViewerCount] = useState<number>(0);
   const [peakViewers, setPeakViewers] = useState<number>(0);
   const [viewers, setViewers] = useState<ViewerEntry[]>([]);
+  const [viewersLoading, setViewersLoading] = useState<boolean>(false);
   const [showViewersPanel, setShowViewersPanel] = useState<boolean>(false);
+  const [requires2FA, setRequires2FA] = useState<boolean>(false);
   const [kickTarget, setKickTarget] = useState<{ identity: string; displayName: string } | null>(null);
   // Public-stream video guest (one devotee at a time, this session only)
   const [videoGuest, setVideoGuest] = useState<{ identity: string; name?: string } | null>(null);
@@ -332,13 +335,35 @@ export default function StudioClient() {
   // ── Video guest / per-participant media controls ───────────────────────────
   const isPublicStream = stream?.visibility !== 'PRIVATE';
 
-  // Who holds the slot right now (survives a studio page refresh).
+  const refreshViewers = React.useCallback(async () => {
+    if (!streamId || streamId === 'demo') return;
+    if (socket) {
+      socket.emit('stream:viewer_list:request', { streamId });
+      socket.emit('video:requests:list', { streamId });
+    }
+    if (!isLive) return;
+    setViewersLoading(true);
+    try {
+      const rows = await apiFetch<ViewerEntry[]>(`/streams/${streamId}/viewers`);
+      if (Array.isArray(rows)) {
+        setViewers(rows);
+      }
+    } catch {
+      // Socket listener remains active as real-time channel
+    } finally {
+      setViewersLoading(false);
+    }
+  }, [socket, streamId, isLive]);
+
+  // Who holds the slot right now (survives a studio page refresh) + initial viewer list sync.
   useEffect(() => {
-    if (!isLive || !isPublicStream || !streamId || streamId === 'demo') return;
+    if (!isLive || !streamId || streamId === 'demo') return;
+    refreshViewers();
+    if (!isPublicStream) return;
     apiFetch(`/streams/${streamId}/video-guest`)
       .then((r: any) => setVideoGuest(r?.guest ? { identity: r.guest.identity, name: r.guest.name } : null))
       .catch(() => {});
-  }, [isLive, isPublicStream, streamId]);
+  }, [isLive, isPublicStream, streamId, refreshViewers]);
 
   // Tell the pandit when someone asks, even if the panel is closed.
   const seenReqsRef = useRef<Set<string>>(new Set());
@@ -353,6 +378,9 @@ export default function StudioClient() {
           ),
         );
       }
+    }
+    if (isLive && videoRequests.length > 0 && viewers.length === 0) {
+      refreshViewers();
     }
     const live = new Set(videoRequests.map((r) => r.identity));
     Array.from(seenReqsRef.current).forEach((id) => {
@@ -376,6 +404,7 @@ export default function StudioClient() {
       );
     } catch (err: any) {
       toast.error(err?.message || L('Could not give video access.', 'वीडियो अनुमति नहीं दी जा सकी।'));
+      refreshViewers();
     } finally {
       setGuestBusy(null);
     }
@@ -407,6 +436,41 @@ export default function StudioClient() {
   };
 
   const pendingRequests = videoRequests.filter((r) => !dismissedReqs.has(r.identity));
+
+  const renderPendingRequestsBlock = (testId: string) => {
+    if (!isPublicStream || pendingRequests.length === 0) return null;
+    return (
+      <div className="rounded-xl border border-amber-300 dark:border-amber-700/50 bg-amber-50 dark:bg-amber-950/30 p-2.5 space-y-2" data-testid={testId}>
+        <p className="text-[11px] font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1">
+          <Hand className="w-3.5 h-3.5" /> {L('Asking to show video', 'वीडियो दिखाने का अनुरोध')}
+        </p>
+        {pendingRequests.map((r) => (
+          <div key={r.identity} className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold truncate text-stone-900 dark:text-white">{r.name}</span>
+            <span className="flex gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={guestBusy !== null}
+                onClick={() => grantVideo(r.identity, r.name)}
+                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold"
+              >
+                {videoGuest && videoGuest.identity !== r.identity
+                  ? L('Replace current', 'वर्तमान को बदलें')
+                  : L('Allow', 'अनुमति दें')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedReqs((prev) => new Set(prev).add(r.identity))}
+                className="px-2.5 py-1 rounded-lg border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 font-semibold"
+              >
+                {L('Dismiss', 'खारिज करें')}
+              </button>
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+  };
 
   // Stage 1: Hardware preview using local tracks with robust fallback
   useEffect(() => {
@@ -479,6 +543,7 @@ export default function StudioClient() {
   // Stage 2: Transition to LIVE with conflict resolution
   const handleGoLive = async (forceEndPrevious = false) => {
     setError(null);
+    setRequires2FA(false);
     setActiveConflict(false);
     setLoading(true);
 
@@ -496,6 +561,9 @@ export default function StudioClient() {
 
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 403 && /two-factor|2fa/i.test(String(data?.message || ''))) {
+          setRequires2FA(true);
+        }
         if (data.message && data.message.includes('already have another live broadcast')) {
           setActiveConflict(true);
         }
@@ -625,11 +693,13 @@ export default function StudioClient() {
           {isLive && (
             <button
               type="button"
+              aria-expanded={showViewersPanel}
+              data-testid="toggle-viewers-btn"
               onClick={() => {
                 const next = !showViewersPanel;
                 setShowViewersPanel(next);
-                if (next && socket) {
-                  socket.emit('stream:viewer_list:request', { streamId });
+                if (next) {
+                  refreshViewers();
                 }
               }}
               className={`flex items-center gap-1.5 text-xs font-semibold py-2 px-3.5 rounded-xl transition-colors shadow-sm ${
@@ -638,7 +708,7 @@ export default function StudioClient() {
                   : 'bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 border border-stone-300 dark:border-stone-700'
               }`}
             >
-              <Users className="w-4 h-4 text-amber-700 dark:text-amber-400" /> {L('Viewers', 'दर्शक')} ({viewerCount})
+              <Users className={`w-4 h-4 ${showViewersPanel ? 'text-white' : 'text-amber-700 dark:text-amber-400'}`} /> {L('Viewers', 'दर्शक')} ({viewerCount})
               {isPublicStream && pendingRequests.length > 0 && (
                 <span
                   className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold px-1.5 py-0.5 animate-pulse"
@@ -671,9 +741,19 @@ export default function StudioClient() {
       </div>
 
       {error && (
-        <div className="mb-6 p-4 rounded-2xl bg-red-50 dark:bg-red-950/90 border border-red-300 dark:border-red-800 text-red-900 dark:text-red-200 text-xs flex items-center gap-2">
-          <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0" />
-          <span>{error}</span>
+        <div className="mb-6 p-4 rounded-2xl bg-red-50 dark:bg-red-950/90 border border-red-300 dark:border-red-800 text-red-900 dark:text-red-200 text-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0" />
+            <span>{error}</span>
+          </div>
+          {requires2FA && (
+            <Link
+              href="/account/#2fa"
+              className="px-3 py-1.5 bg-amber-700 hover:bg-amber-600 text-white font-semibold rounded-lg text-xs transition-colors shrink-0"
+            >
+              {L('Enable 2FA in Account Settings', 'खाता सेटिंग्स में 2FA सक्रिय करें')}
+            </Link>
+          )}
         </div>
       )}
 
@@ -725,6 +805,99 @@ export default function StudioClient() {
           >
             {L('Setup New Broadcast', 'नया प्रसारण सेटअप करें')}
           </Link>
+        </div>
+      )}
+
+      {/* Live Viewers Panel — anchored directly below header so Viewers (N) opens in view above the player */}
+      {isLive && showViewersPanel && (
+        <div
+          data-testid="live-viewers-panel"
+          className="mb-6 bg-white dark:bg-stone-900 border border-amber-300 dark:border-gold/40 p-4 rounded-2xl space-y-3 shadow-xl text-stone-900 dark:text-white"
+        >
+          <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-2">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+              <h3 className="text-sm font-bold text-stone-900 dark:text-white">
+                {L('Active Devotees', 'सक्रिय भक्त')} ({viewers.length})
+              </h3>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={refreshViewers}
+                className="text-[11px] text-amber-700 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-300 font-semibold transition"
+              >
+                {viewersLoading ? L('Refreshing...', 'ताज़ा हो रहा है...') : L('Refresh List', 'सूची ताज़ा करें')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowViewersPanel(false)}
+                aria-label={L('Close viewers panel', 'दर्शक पैनल बंद करें')}
+                className="p-1 rounded-lg text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-stone-800 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {renderPendingRequestsBlock('video-requests')}
+
+          {viewers.length === 0 ? (
+            <p className="text-xs text-stone-500 dark:text-stone-400 py-3 text-center">
+              {viewersLoading
+                ? L('Loading connected devotees...', 'जुड़े हुए भक्त लोड हो रहे हैं...')
+                : L('No other devotees currently connected in video room.', 'अभी वीडियो कक्ष में कोई अन्य भक्त जुड़ा नहीं है।')}
+            </p>
+          ) : (
+            <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+              {viewers.map((v) => (
+                <div
+                  key={v.identity}
+                  className="flex items-center justify-between p-2.5 rounded-xl bg-stone-50 dark:bg-stone-950/80 border border-stone-200 dark:border-stone-800 text-xs hover:border-amber-300 dark:hover:border-gold/20 transition shadow-sm"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-stone-900 dark:text-white">{v.displayName}</span>
+                    {v.isGuest && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-400 border border-amber-300 dark:border-amber-800/60 text-[10px] font-medium">
+                        {L('Guest', 'अतिथि')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {isPublicStream && !v.isGuest && (
+                      videoGuest?.identity === v.identity ? (
+                        <button
+                          type="button"
+                          disabled={guestBusy !== null}
+                          onClick={() => stopVideoGuest(v.identity)}
+                          className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-semibold"
+                        >
+                          <VideoOff className="w-3.5 h-3.5" /> {L('Stop video', 'वीडियो बंद करें')}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={guestBusy !== null}
+                          onClick={() => grantVideo(v.identity, v.displayName)}
+                          className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 disabled:opacity-60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 text-xs font-semibold"
+                        >
+                          <VideoGuestIcon className="w-3.5 h-3.5" />{' '}
+                          {videoGuest ? L('Replace with this', 'इनसे बदलें') : L('Give video', 'वीडियो दें')}
+                        </button>
+                      )
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setKickTarget({ identity: v.identity, displayName: v.displayName })}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-950/60 dark:hover:bg-red-900 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/60 text-xs transition font-semibold"
+                    >
+                      <UserX className="w-3.5 h-3.5" /> {L('Remove', 'हटाएँ')}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -918,7 +1091,7 @@ export default function StudioClient() {
 
               {/* Video guest slot - public streams only */}
               {isPublicStream && (
-                <div className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-4 rounded-2xl text-xs text-stone-800 dark:text-stone-300 shadow-sm" data-testid="video-guest-card">
+                <div className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-4 rounded-2xl text-xs text-stone-800 dark:text-stone-300 shadow-sm space-y-3" data-testid="video-guest-card">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2 min-w-0">
                       <VideoGuestIcon className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
@@ -938,127 +1111,34 @@ export default function StudioClient() {
                         </p>
                       </div>
                     </div>
-                    {videoGuest && (
-                      <button
-                        type="button"
-                        disabled={guestBusy !== null}
-                        onClick={() => stopVideoGuest(videoGuest.identity)}
-                        className="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white font-bold"
-                      >
-                        <VideoOff className="w-3.5 h-3.5" /> {L('Stop video', 'वीडियो बंद करें')}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Live Viewers Panel */}
-              {showViewersPanel && (
-                <div className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-gold/30 p-4 rounded-2xl space-y-3 shadow-xl text-stone-900 dark:text-white">
-                  <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-2">
-                    <div className="flex items-center gap-2">
-                      <Users className="w-4 h-4 text-amber-700 dark:text-amber-400" />
-                      <h3 className="text-sm font-bold text-stone-900 dark:text-white">
-                        {L('Active Devotees', 'सक्रिय भक्त')} ({viewers.length})
-                      </h3>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (socket) socket.emit('stream:viewer_list:request', { streamId });
-                      }}
-                      className="text-[11px] text-amber-700 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-300 font-semibold transition"
-                    >
-                      {L('Refresh List', 'सूची ताज़ा करें')}
-                    </button>
-                  </div>
-
-                  {isPublicStream && pendingRequests.length > 0 && (
-                    <div className="rounded-xl border border-amber-300 dark:border-amber-700/50 bg-amber-50 dark:bg-amber-950/30 p-2.5 space-y-2" data-testid="video-requests">
-                      <p className="text-[11px] font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1">
-                        <Hand className="w-3.5 h-3.5" /> {L('Asking to show video', 'वीडियो दिखाने का अनुरोध')}
-                      </p>
-                      {pendingRequests.map((r) => (
-                        <div key={r.identity} className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold truncate">{r.name}</span>
-                          <span className="flex gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              disabled={guestBusy !== null || !viewers.some((v) => v.identity === r.identity)}
-                              onClick={() => grantVideo(r.identity, r.name)}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold"
-                            >
-                              {videoGuest && videoGuest.identity !== r.identity
-                                ? L('Replace current', 'वर्तमान को बदलें')
-                                : L('Allow', 'अनुमति दें')}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDismissedReqs((prev) => new Set(prev).add(r.identity))}
-                              className="px-2.5 py-1 rounded-lg border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 font-semibold"
-                            >
-                              {L('Dismiss', 'खारिज करें')}
-                            </button>
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {viewers.length === 0 ? (
-                    <p className="text-xs text-stone-500 dark:text-stone-400 py-3 text-center">
-                      {L('No other devotees currently connected in video room.', 'अभी वीडियो कक्ष में कोई अन्य भक्त जुड़ा नहीं है।')}
-                    </p>
-                  ) : (
-                    <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
-                      {viewers.map((v) => (
-                        <div
-                          key={v.identity}
-                          className="flex items-center justify-between p-2.5 rounded-xl bg-stone-50 dark:bg-stone-950/80 border border-stone-200 dark:border-stone-800 text-xs hover:border-amber-300 dark:hover:border-gold/20 transition shadow-sm"
+                    <div className="flex items-center gap-2 shrink-0">
+                      {!showViewersPanel && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowViewersPanel(true);
+                            refreshViewers();
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700/60 font-semibold"
                         >
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-stone-900 dark:text-white">{v.displayName}</span>
-                            {v.isGuest && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-400 border border-amber-300 dark:border-amber-800/60 text-[10px] font-medium">
-                                {L('Guest', 'अतिथि')}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                          {isPublicStream && !v.isGuest && (
-                            videoGuest?.identity === v.identity ? (
-                              <button
-                                type="button"
-                                disabled={guestBusy !== null}
-                                onClick={() => stopVideoGuest(v.identity)}
-                                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-semibold"
-                              >
-                                <VideoOff className="w-3.5 h-3.5" /> {L('Stop video', 'वीडियो बंद करें')}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={guestBusy !== null}
-                                onClick={() => grantVideo(v.identity, v.displayName)}
-                                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 disabled:opacity-60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 text-xs font-semibold"
-                              >
-                                <VideoGuestIcon className="w-3.5 h-3.5" />{' '}
-                                {videoGuest ? L('Replace with this', 'इनसे बदलें') : L('Give video', 'वीडियो दें')}
-                              </button>
-                            )
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setKickTarget({ identity: v.identity, displayName: v.displayName })}
-                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-950/60 dark:hover:bg-red-900 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/60 text-xs transition font-semibold"
-                          >
-                            <UserX className="w-3.5 h-3.5" /> {L('Remove', 'हटाएँ')}
-                          </button>
-                          </div>
-                        </div>
-                      ))}
+                          <Users className="w-3.5 h-3.5" /> {L('Open Viewers', 'दर्शक खोलें')} ({viewerCount})
+                        </button>
+                      )}
+                      {videoGuest && (
+                        <button
+                          type="button"
+                          disabled={guestBusy !== null}
+                          onClick={() => stopVideoGuest(videoGuest.identity)}
+                          className="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white font-bold"
+                        >
+                          <VideoOff className="w-3.5 h-3.5" /> {L('Stop video', 'वीडियो बंद करें')}
+                        </button>
+                      )}
                     </div>
-                  )}
+                  </div>
+
+                  {renderPendingRequestsBlock('video-guest-requests')}
                 </div>
               )}
             </>

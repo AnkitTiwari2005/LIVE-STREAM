@@ -215,6 +215,61 @@ const ok = (c: any, m: string) => {
     'sitemap.xml includes curated pandit slugs and llms.txt covers /pooja/ cleanly without duplicate /schedule/',
   );
 
+  // 11. ChatGateway waits for async handleConnection auth before handling immediate post-connect events
+  const { ChatGateway } = require('../src/modules/chat/chat.gateway');
+  const raceEmitted: Array<[string, any]> = [];
+  let unlockUser!: () => void;
+  const userGate = new Promise<void>((res) => {
+    unlockUser = res;
+  });
+  const gwRace = new ChatGateway(
+    {} as any,
+    { getViewerList: async () => [{ identity: 'viewer-1', displayName: 'Amit', isGuest: false, joinedAtMs: 1 }] } as any,
+    { verify: () => ({ sub: 'streamer-1', role: 'STREAMER' }) } as any,
+    {
+      user: {
+        findUnique: async () => {
+          await userGate;
+          return {
+            id: 'streamer-1',
+            name: 'Pandit Ji',
+            role: 'STREAMER',
+            status: 'ACTIVE',
+            deletedAt: null,
+            passwordChangedAt: null,
+          };
+        },
+      },
+      stream: {
+        findUnique: async () => ({
+          id: 'stream-race-1',
+          streamerId: 'streamer-1',
+          visibility: 'PUBLIC',
+          status: 'LIVE',
+        }),
+      },
+    } as any,
+    {} as any,
+  );
+  const raceSocket: any = {
+    id: 'sock-race-1',
+    handshake: { headers: {}, auth: { token: 'test-token' } },
+    data: {},
+    join: () => {},
+    leave: () => {},
+    emit: (ev: string, payload: any) => raceEmitted.push([ev, payload]),
+  };
+  const pendingConn = gwRace.handleConnection(raceSocket);
+  const pendingViewersReq = gwRace.handleViewerListRequest(raceSocket, { streamId: 'stream-race-1' });
+  const pendingVideoReqList = gwRace.handleVideoRequestsList(raceSocket, { streamId: 'stream-race-1' });
+  unlockUser();
+  await Promise.all([pendingConn, pendingViewersReq, pendingVideoReqList]);
+  ok(
+    raceEmitted.some(([ev, payload]) => ev === 'stream:viewer_list' && Array.isArray(payload) && payload[0]?.identity === 'viewer-1') &&
+      raceEmitted.some(([ev, payload]) => ev === 'video:requests' && payload?.streamId === 'stream-race-1'),
+    'ChatGateway resolves pending handleConnection auth before handling viewer_list and video_requests',
+  );
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();
