@@ -1,0 +1,81 @@
+name: Database Backup (Supabase -> Encrypted Artifact)
+
+on:
+  schedule:
+    # 21:30 UTC daily = 03:00 IST
+    - cron: '30 21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Encrypted pg_dump backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate required secrets
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+          BACKUP_PUBLIC_KEY: ${{ secrets.BACKUP_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DATABASE_URL_UNPOOLED}" ]; then
+            echo "::error::Missing required GitHub secret: DATABASE_URL_UNPOOLED (Supabase session pooler port 5432)"
+            exit 1
+          fi
+          if [ -z "${BACKUP_PUBLIC_KEY}" ]; then
+            echo "::error::Missing required GitHub secret: BACKUP_PUBLIC_KEY (age1... public key)"
+            exit 1
+          fi
+
+      - name: Install postgresql-client-17 (PGDG) and age
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq curl ca-certificates gnupg lsb-release age
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Verify pg_dump major version >= 17
+        run: |
+          set -euo pipefail
+          ver=$(pg_dump --version | awk '{print $NF}')
+          major=${ver%%.*}
+          echo "pg_dump version: ${ver} (major=${major})"
+          if [ "${major}" -lt 17 ]; then
+            echo "::error::pg_dump major version ${major} is older than 17"
+            exit 1
+          fi
+
+      - name: Run encrypted backup (scripts/backup-neon.sh)
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+          BACKUP_PUBLIC_KEY: ${{ secrets.BACKUP_PUBLIC_KEY }}
+          HEALTHCHECK_BACKUP_URL: ${{ secrets.HEALTHCHECK_BACKUP_URL }}
+          BACKUP_DIR: ${{ runner.temp }}/db-backup
+        run: |
+          set -euo pipefail
+          mkdir -p "${BACKUP_DIR}"
+          bash scripts/backup-neon.sh
+          ls -lh "${BACKUP_DIR}"/*.sql.gz.age
+
+      - name: Upload encrypted backup artifact (30 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-backup-${{ github.run_number }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/db-backup/*.sql.gz.age
+          retention-days: 30
+          if-no-files-found: error

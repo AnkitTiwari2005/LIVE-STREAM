@@ -1,0 +1,116 @@
+name: Database Restore Drill (PG 17 Container)
+
+on:
+  schedule:
+    # 1st of every month at 22:00 UTC (03:30 IST)
+    - cron: '0 22 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-restore-drill
+  cancel-in-progress: false
+
+jobs:
+  restore-drill:
+    name: Encrypted backup + PG 17 restore & parity drill
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: drill_password
+          POSTGRES_DB: drill
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d drill"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate required secret
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DATABASE_URL_UNPOOLED}" ]; then
+            echo "::error::Missing required GitHub secret: DATABASE_URL_UNPOOLED (Supabase session pooler port 5432)"
+            exit 1
+          fi
+
+      - name: Install postgresql-client-17 (PGDG) and age
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq curl ca-certificates gnupg lsb-release age
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Verify pg_dump & psql major version >= 17
+        run: |
+          set -euo pipefail
+          pgdump_ver=$(pg_dump --version | awk '{print $NF}')
+          psql_ver=$(psql --version | awk '{print $NF}')
+          echo "pg_dump=${pgdump_ver}, psql=${psql_ver}"
+          if [ "${pgdump_ver%%.*}" -lt 17 ] || [ "${psql_ver%%.*}" -lt 17 ]; then
+            echo "::error::PostgreSQL client tools must be >= 17"
+            exit 1
+          fi
+
+      - name: Exercise encrypted backup -> restore into postgres:17 -> parity & schema assertions
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+          RESTORE_TARGET_URL: postgresql://postgres:drill_password@127.0.0.1:5432/drill
+          DRILL_DIR: ${{ runner.temp }}/drill
+        run: |
+          set -euo pipefail
+          mkdir -p "${DRILL_DIR}"
+          KEY_FILE="${DRILL_DIR}/ephemeral-age.key"
+          age-keygen -o "${KEY_FILE}" 2>/dev/null
+          PUB_KEY=$(age-keygen -y "${KEY_FILE}")
+
+          # 1. Encrypted dump using scripts/backup-neon.sh
+          BACKUP_DIR="${DRILL_DIR}" BACKUP_PUBLIC_KEY="${PUB_KEY}" bash scripts/backup-neon.sh
+          AGE_FILE=$(ls -1t "${DRILL_DIR}"/*.sql.gz.age | head -n1)
+          echo "Created drill archive: $(basename "${AGE_FILE}")"
+
+          # 2. Clean single-transaction restore into postgres:17 service container
+          BACKUP_PRIVATE_KEY_PATH="${KEY_FILE}" bash scripts/restore-neon.sh "${AGE_FILE}"
+
+          # 3. Run scripts/db-parity-check.sql on drill DB and live DB, diff, and assert dynamic parity counts
+          psql "${RESTORE_TARGET_URL}"    -q -X -A -t -f scripts/db-parity-check.sql | tr -d '\r' > "${DRILL_DIR}/parity_drill.txt"
+          psql "${DATABASE_URL_UNPOOLED}" -q -X -A -t -f scripts/db-parity-check.sql | tr -d '\r' > "${DRILL_DIR}/parity_live.txt"
+
+          expected_tables=$(grep -c '^table|' "${DRILL_DIR}/parity_live.txt")
+          expected_migs=$(grep -E '^schema\|migrations_applied\|' "${DRILL_DIR}/parity_live.txt" | cut -d'|' -f3)
+          table_count=$(grep -c '^table|' "${DRILL_DIR}/parity_drill.txt")
+          applied_migs=$(grep -E '^schema\|migrations_applied\|' "${DRILL_DIR}/parity_drill.txt" | cut -d'|' -f3)
+          echo "Live expected: tables=${expected_tables}, applied_migrations=${expected_migs}"
+          echo "Drill actual:  tables=${table_count}, applied_migrations=${applied_migs}"
+
+          if [ "${expected_tables}" -lt 1 ] || [ "${table_count}" -ne "${expected_tables}" ]; then
+            echo "::error::Table count mismatch (expected=${expected_tables}, got=${table_count})"
+            exit 1
+          fi
+          if [ "${expected_migs}" -lt 1 ] || [ "${applied_migs}" -ne "${expected_migs}" ]; then
+            echo "::error::Applied migrations mismatch (expected=${expected_migs}, got=${applied_migs})"
+            exit 1
+          fi
+
+          diff -u "${DRILL_DIR}/parity_live.txt" "${DRILL_DIR}/parity_drill.txt"
+          echo "PARITY_DIFF: EMPTY (IDENTICAL)"
+
+          rm -rf "${DRILL_DIR}"

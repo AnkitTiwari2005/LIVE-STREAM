@@ -1,5 +1,7 @@
 # Neon -> Supabase (Free) migration runbook
 
+**Status: COMPLETE (2026-12-01)** — Production (`paramdarshan.com`, Hostinger Mumbai) cut over cleanly to Supabase (`PARAM DARSHAN`, Mumbai `ap-south-1`, PG `17.12`); `ep-cool-art` parity verified `IDENTICAL` and retained untouched as the 7-day rollback copy until `2026-12-08`.
+
 Replaces the earlier plan. Every command below was executed against a real PostgreSQL 16 in a sandbox
 (26 tables, 10 migrations, seeded money data); only things that need your real accounts are marked **[YOU]**.
 Never paste real keys/passwords into git, chat or any file in this repo - they live only in Hostinger's env-var panel.
