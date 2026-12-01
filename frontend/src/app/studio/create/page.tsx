@@ -42,16 +42,14 @@ export default function CreateStreamPage() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [isViewerRole, setIsViewerRole] = useState(false);
   const [requires2FA, setRequires2FA] = useState(false);
-  const [isPureAdminNotice, setIsPureAdminNotice] = useState(false);
   const [activeLiveStream, setActiveLiveStream] = useState<any>(null);
   const [endingActive, setEndingActive] = useState(false);
 
   useEffect(() => {
     const applyUserCapabilities = (user: any) => {
       setCurrentUser(user);
-      const { isApprovedPandit, isViewer, isAdmin, isPureAdmin } = getAccountCapabilities(user);
+      const { isApprovedPandit, isViewer, isAdmin } = getAccountCapabilities(user);
       setIsViewerRole(isViewer || (!isApprovedPandit && !isAdmin));
-      setIsPureAdminNotice(isPureAdmin);
       setRequires2FA(Boolean(isAdmin && !user?.isTwoFactorEnabled));
     };
 
@@ -329,24 +327,6 @@ export default function CreateStreamPage() {
 
         {/* Mandatory Admin 2FA Banner (Option 2: never mislabel ADMIN · PANDIT JI as Devotee) */}
         {requires2FA && !needsSignIn && <Studio2FABanner className="mb-6" />}
-
-        {/* Pure Admin Notice (Admin account without approved Pandit KYC) */}
-        {isPureAdminNotice && !requires2FA && !isViewerRole && (
-          <div className="mb-6 p-4 rounded-2xl bg-amber-950/60 border border-amber-700/60 text-amber-200 text-xs flex items-start gap-2.5">
-            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold text-amber-300 block mb-0.5">
-                {L('Pandit Profile Not Linked', 'पंडित प्रोफ़ाइल लिंक नहीं है')}
-              </span>
-              <span>
-                {L(
-                  'This administrator account does not yet have an approved Pandit Ji profile to host broadcasts.',
-                  'इस एडमिन खाते से प्रसारण शुरू करने के लिए स्वीकृत पंडित जी प्रोफ़ाइल अभी सक्रिय नहीं है।',
-                )}
-              </span>
-            </div>
-          </div>
-        )}
 
         {/* Devotee Role Warning Banner */}
         {isViewerRole && !requires2FA && (

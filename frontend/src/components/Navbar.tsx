@@ -88,6 +88,26 @@ export function Navbar() {
     };
   }, []);
 
+  const fetchLiveBalance = () => {
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
+    fetch(`${apiUrl}/wallet/balance?_t=${Date.now()}`, {
+      cache: 'no-store',
+      credentials: 'include',
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        Pragma: 'no-cache',
+      },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.balanceCoins === 'number') {
+          setCoinBalance(data.balanceCoins);
+          localStorage.setItem('pooja_wallet_balance', String(data.balanceCoins));
+        }
+      })
+      .catch(() => {});
+  };
+
   // Re-read auth state whenever login/logout fires sd-auth-change
   const refreshAuthState = () => {
     // Clear React state FIRST to prevent flash of stale role-based UI
@@ -99,11 +119,12 @@ export function Navbar() {
 
     if (parsed) {
       setUser(parsed);
-      if (parsed.wallet?.balanceCoins !== undefined && storedBalance === null) {
-        setCoinBalance(parsed.wallet.balanceCoins);
-      }
       if (storedBalance !== null && !isNaN(Number(storedBalance))) {
         setCoinBalance(Number(storedBalance));
+      } else if (parsed.wallet?.balanceCoins !== undefined) {
+        setCoinBalance(parsed.wallet.balanceCoins);
+      } else {
+        fetchLiveBalance();
       }
     }
   };
@@ -173,22 +194,7 @@ export function Navbar() {
         .catch(() => {});
 
       // Fetch live wallet balance from backend with cache: 'no-store'
-      fetch(`${apiUrl}/wallet/balance?_t=${cacheBust}`, {
-        cache: 'no-store',
-        credentials: 'include',
-        headers: {
-          'Cache-Control': 'no-cache, no-store, must-revalidate',
-          Pragma: 'no-cache',
-        },
-      })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (data && typeof data.balanceCoins === 'number') {
-            setCoinBalance(data.balanceCoins);
-            localStorage.setItem('pooja_wallet_balance', String(data.balanceCoins));
-          }
-        })
-        .catch(() => {});
+      fetchLiveBalance();
     } else {
       setUser(null);
       setCoinBalance(null);

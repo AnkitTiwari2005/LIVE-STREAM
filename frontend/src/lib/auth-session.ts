@@ -89,15 +89,27 @@ export function hasClientSession(): boolean {
 export function setClientSession(user: any, _token?: string) {
   if (typeof window === 'undefined') return;
   try {
+    const prev = getClientSessionUser<any>();
+    const prevBalance = localStorage.getItem('pooja_wallet_balance');
+    const sameUser = Boolean(prev?.id && user?.id && prev.id === user.id);
+    const mergedUser =
+      sameUser && user?.wallet === undefined && prev?.wallet !== undefined
+        ? { ...user, wallet: prev.wallet }
+        : user;
+
     // Purge old state & legacy JS-readable JWT key
     localStorage.removeItem('pooja_user');
     localStorage.removeItem('pooja_token');
-    localStorage.removeItem('pooja_wallet_balance');
+    if (!sameUser) {
+      localStorage.removeItem('pooja_wallet_balance');
+    }
 
-    localStorage.setItem('pooja_user', JSON.stringify(user));
+    localStorage.setItem('pooja_user', JSON.stringify(mergedUser));
 
-    if (user?.wallet?.balanceCoins !== undefined && user.wallet.balanceCoins !== null) {
-      localStorage.setItem('pooja_wallet_balance', String(user.wallet.balanceCoins));
+    if (mergedUser?.wallet?.balanceCoins !== undefined && mergedUser.wallet.balanceCoins !== null) {
+      localStorage.setItem('pooja_wallet_balance', String(mergedUser.wallet.balanceCoins));
+    } else if (sameUser && prevBalance !== null) {
+      localStorage.setItem('pooja_wallet_balance', prevBalance);
     }
 
     window.dispatchEvent(new Event('sd-auth-change'));
