@@ -24,7 +24,7 @@ export function LanguageToggle({ className = '', variant = 'icon' }: LanguageTog
         data-no-translate
         className={`flex-1 px-3 py-1.5 text-xs font-bold transition ${
           lang === code
-            ? 'bg-amber-600 dark:bg-gold text-white dark:text-obsidian'
+            ? 'bg-amber-700 dark:bg-gold text-white dark:text-obsidian'
             : 'bg-transparent text-stone-700 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-gold/10'
         }`}
       >

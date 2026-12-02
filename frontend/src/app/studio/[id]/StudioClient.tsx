@@ -374,6 +374,20 @@ export default function StudioClient() {
     }
   }, [socket, streamId, isLive]);
 
+  // REST-only viewer fetch (NO socket emit). Used by the pending-request effect below: emitting
+  // 'video:requests:list' from an effect that depends on [videoRequests] loops forever, because the
+  // server's 'video:requests' reply sets a fresh array every time.
+  const fetchViewersRest = React.useCallback(async () => {
+    if (!streamId || streamId === 'demo') return;
+    try {
+      const rows = await apiFetch<ViewerEntry[]>(`/streams/${streamId}/viewers`);
+      if (Array.isArray(rows)) setViewers(rows);
+    } catch {
+      // Socket listener remains active as real-time channel
+    }
+  }, [streamId]);
+  const autoFetchedReqKeyRef = useRef<string>('');
+
   // Who holds the slot right now (survives a studio page refresh) + initial viewer list sync.
   useEffect(() => {
     if (!isLive || !streamId || streamId === 'demo') return;
@@ -398,8 +412,13 @@ export default function StudioClient() {
         );
       }
     }
-    if (isLive && videoRequests.length > 0 && viewers.length === 0) {
-      refreshViewers();
+    // Once per distinct set of pending requests: pull the viewer list over REST if it is still empty.
+    const reqKey = videoRequests.map((r) => r.identity).sort().join(',');
+    if (!reqKey) {
+      autoFetchedReqKeyRef.current = '';
+    } else if (isLive && viewers.length === 0 && autoFetchedReqKeyRef.current !== reqKey) {
+      autoFetchedReqKeyRef.current = reqKey;
+      fetchViewersRest();
     }
     const live = new Set(videoRequests.map((r) => r.identity));
     Array.from(seenReqsRef.current).forEach((id) => {
@@ -629,7 +648,7 @@ export default function StudioClient() {
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Top Banner & Emergency Actions */}
-        <div className="relative z-30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6 bg-obsidian-soft border border-gold/20 p-4 rounded-2xl shadow-lg">
+        <div className="relative z-[45] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6 bg-obsidian-soft border border-gold/20 p-4 rounded-2xl shadow-lg">
         <div className="flex items-center gap-3">
           <div className={`p-2.5 rounded-xl ${isLive ? 'bg-red-600 text-white animate-pulse' : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 border border-stone-200 dark:border-stone-700'}`}>
             <Radio className="w-5 h-5" />
@@ -747,7 +766,7 @@ export default function StudioClient() {
                 return (
                   <div
                     data-testid="live-viewers-panel"
-                    className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-80 sm:w-96 max-w-[calc(100vw-2rem)] z-40 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-gold/30 p-3 shadow-2xl space-y-2.5 text-stone-900 dark:text-white"
+                    className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-[min(20rem,calc(100vw-3rem))] sm:w-96 z-40 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-gold/30 p-3 shadow-2xl space-y-2.5 text-stone-900 dark:text-white"
                   >
                     <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-2">
                       <div className="flex items-center gap-1.5">
@@ -849,7 +868,7 @@ export default function StudioClient() {
                                       type="button"
                                       disabled={guestBusy !== null}
                                       onClick={() => stopVideoGuest(v.identity)}
-                                      className="flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-[11px] font-semibold"
+                                      className="flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-700 hover:bg-amber-600 disabled:opacity-60 text-white text-[11px] font-semibold"
                                     >
                                       <VideoOff className="w-3 h-3" /> {L('Stop', 'रोकें')}
                                     </button>
@@ -995,7 +1014,7 @@ export default function StudioClient() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Column: Video Publisher / Preview Area */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="player-container video-overlay relative aspect-video bg-black rounded-2xl overflow-hidden border border-stone-800 shadow-2xl flex items-center justify-center">
+          <div className="player-container video-overlay relative z-0 aspect-video bg-black rounded-2xl overflow-hidden border border-stone-800 shadow-2xl flex items-center justify-center">
             {!isLive ? (
               // Stage 1: Local Device Preview
               <div className="video-overlay relative w-full h-full flex items-center justify-center bg-stone-950">
