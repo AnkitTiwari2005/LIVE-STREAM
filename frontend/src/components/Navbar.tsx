@@ -225,7 +225,7 @@ export function Navbar() {
       <header className="sticky top-0 z-50 glass-strong border-b border-gold/15 py-2 shadow-[0_8px_40px_rgba(0,0,0,0.55)] backdrop-blur-xl w-full max-w-full overflow-x-clip">
         <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6 xl:px-8 flex items-center justify-between gap-2 sm:gap-3">
           {/* 1. Sacred Brand Logo & Typography */}
-          <Link href="/" className="group flex items-center gap-2 sm:gap-2.5 shrink min-w-0 lg:shrink-0">
+          <Link href="/" className="group flex items-center gap-2 sm:gap-2.5 shrink min-w-0">
             <div className="relative flex h-8 w-8 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-gold/40 bg-gradient-to-b from-[#2a1e12] to-obsidian shadow-[0_0_18px_rgba(245,158,11,0.3)] transition group-hover:border-gold/75 group-hover:shadow-[0_0_22px_rgba(245,158,11,0.5)] p-0.5 overflow-hidden shrink-0">
               <img
                 src="/logo.webp"
@@ -313,13 +313,13 @@ export function Navbar() {
             </div>
             <Link
               href="/#upcoming"
-              className="hidden 2xl:inline-flex whitespace-nowrap shrink-0 rounded-full px-2.5 py-1.5 transition hover:text-gold-pale hover:bg-gold/5"
+              className="hidden xl:inline-flex whitespace-nowrap shrink-0 rounded-full px-2.5 py-1.5 transition hover:text-gold-pale hover:bg-gold/5"
             >
               {t('Schedule', 'कार्यक्रम')}
             </Link>
             <Link
               href="/#pandits"
-              className="hidden 2xl:inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-full px-2.5 py-1.5 transition hover:text-gold-pale hover:bg-gold/5"
+              className="hidden xl:inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-full px-2.5 py-1.5 transition hover:text-gold-pale hover:bg-gold/5"
             >
               {t('Verified Pandit Jis', 'सत्यापित पंडित जी')}
             </Link>
@@ -342,14 +342,14 @@ export function Navbar() {
                   <Link
                     href="/#upcoming"
                     onClick={() => setMoreDropdownOpen(false)}
-                    className="2xl:hidden flex items-center gap-2.5 px-3 py-2 text-stone-200 hover:text-gold hover:bg-gold/15 rounded-xl transition font-medium"
+                    className="xl:hidden flex items-center gap-2.5 px-3 py-2 text-stone-200 hover:text-gold hover:bg-gold/15 rounded-xl transition font-medium"
                   >
                     <span>{t('Schedule', 'कार्यक्रम')}</span>
                   </Link>
                   <Link
                     href="/#pandits"
                     onClick={() => setMoreDropdownOpen(false)}
-                    className="2xl:hidden flex items-center gap-2.5 px-3 py-2 text-stone-200 hover:text-gold hover:bg-gold/15 rounded-xl transition font-medium"
+                    className="xl:hidden flex items-center gap-2.5 px-3 py-2 text-stone-200 hover:text-gold hover:bg-gold/15 rounded-xl transition font-medium"
                   >
                     <span>{t('Verified Pandit Jis', 'सत्यापित पंडित जी')}</span>
                   </Link>
