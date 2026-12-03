@@ -255,6 +255,51 @@ export class AdminController {
     return this.adminService.getPanditPayouts(streamerId);
   }
 
+  // --- Admin Coin Purchases & Complete Wallet Ledger ---
+  @Get('coin-purchases')
+  @ApiOperation({ summary: 'List coin recharge orders (WalletTopupOrder) with INR totals, statuses, and Razorpay IDs' })
+  async getCoinPurchases(
+    @Query('status') status?: string,
+    @Query('query') query?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
+    return this.adminService.getCoinPurchases({
+      status,
+      query,
+      from,
+      to,
+      page: page ? Number(page) : 1,
+      limit: limit ? Number(limit) : 50,
+    });
+  }
+
+  @Get('coin-transactions')
+  @ApiOperation({ summary: 'List all double-entry wallet ledger movements (top-ups, bonuses, watch-time debits, dakshina, refunds)' })
+  async getCoinTransactions(
+    @Query('type') type?: string,
+    @Query('category') category?: string,
+    @Query('userId') userId?: string,
+    @Query('query') query?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
+    return this.adminService.getCoinTransactions({
+      type,
+      category,
+      userId,
+      query,
+      from,
+      to,
+      page: page ? Number(page) : 1,
+      limit: limit ? Number(limit) : 50,
+    });
+  }
+
   // --- Pandit Account Deletion Requests ---
   @Get('deletion-requests')
   @ApiOperation({ summary: 'List pending pandit account deletion requests with payout settlement status' })

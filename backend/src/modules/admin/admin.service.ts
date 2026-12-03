@@ -2,7 +2,15 @@ import { finalizeStreamRecord } from '../../common/stream-lifecycle';
 import { calculateCoinEarningsBreakdown } from '../../common/config/economy.constants';
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Inject, Optional, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { UserStatus, StreamStatus, UserRole, KycStatus } from '@prisma/client';
+import {
+  UserStatus,
+  StreamStatus,
+  UserRole,
+  KycStatus,
+  PaymentStatus,
+  WalletTxType,
+  WalletTxCategory,
+} from '@prisma/client';
 import {
   IVideoProviderService,
   VIDEO_PROVIDER_TOKEN,
@@ -21,6 +29,47 @@ function maskEmail(email: string): string {
 }
 
 const CATEGORY_CACHE_TTL_MS = 5 * 60_000;
+const COIN_PURCHASE_STATUSES = ['ALL', 'PENDING', 'SUCCESS', 'FAILED', 'REFUNDED'] as const;
+const WALLET_TX_TYPES = ['ALL', 'CREDIT', 'DEBIT'] as const;
+const WALLET_TX_CATEGORIES = [
+  'ALL',
+  'JOINING_BONUS',
+  'TOPUP_PURCHASE',
+  'STREAM_METERED_VIEW',
+  'DAKSHINA_OFFERING',
+  'ADMIN_ADJUSTMENT',
+  'PROMOTIONAL_REWARD',
+] as const;
+
+function normalizePageLimit(page?: number, limit?: number, defaultLimit = 50, maxLimit = 200) {
+  const safePage = Number.isFinite(page) && (page as number) >= 1 ? Math.floor(page as number) : 1;
+  const safeLimit =
+    Number.isFinite(limit) && (limit as number) >= 1
+      ? Math.min(Math.floor(limit as number), maxLimit)
+      : defaultLimit;
+  return { page: safePage, limit: safeLimit, skip: (safePage - 1) * safeLimit };
+}
+
+function buildCreatedAtRange(from?: string, to?: string) {
+  const range: { gte?: Date; lte?: Date } = {};
+  if (from) {
+    const cleanFrom = from.trim();
+    const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(cleanFrom) ? `${cleanFrom}T00:00:00.000Z` : cleanFrom);
+    if (Number.isNaN(d.getTime())) {
+      throw new BadRequestException('from must be a valid ISO date or YYYY-MM-DD');
+    }
+    range.gte = d;
+  }
+  if (to) {
+    const cleanTo = to.trim();
+    const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(cleanTo) ? `${cleanTo}T23:59:59.999Z` : cleanTo);
+    if (Number.isNaN(d.getTime())) {
+      throw new BadRequestException('to must be a valid ISO date or YYYY-MM-DD');
+    }
+    range.lte = d;
+  }
+  return Object.keys(range).length > 0 ? range : undefined;
+}
 
 @Injectable()
 export class AdminService {
@@ -44,6 +93,8 @@ export class AdminService {
       openReports,
       pendingKyc,
       pendingDeletions,
+      successfulTopupsCount,
+      platformWalletCoins,
     ] = await Promise.all([
       this.prisma.user.count().catch(() => 0),
       this.prisma.streamerProfile.count({ where: { kycStatus: 'APPROVED' } }).catch(() => 0),
@@ -52,6 +103,18 @@ export class AdminService {
       this.prisma.report.count({ where: { status: 'OPEN' } }).catch(() => 0),
       this.prisma.streamerProfile.count({ where: { kycStatus: 'PENDING' } }).catch(() => 0),
       this.prisma.user.count({ where: { status: UserStatus.DELETION_REQUESTED, deletedAt: null } }).catch(() => 0),
+      this.prisma.walletTopupOrder
+        ?.count({
+          where: {
+            status: PaymentStatus.SUCCESS,
+            OR: [{ failureReason: null }, { failureReason: { not: 'REFUNDED' } }],
+          },
+        })
+        .catch(() => 0) ?? Promise.resolve(0),
+      this.prisma.userWallet
+        ?.aggregate({ _sum: { balanceCoins: true } })
+        .then((r) => r._sum.balanceCoins || 0)
+        .catch(() => 0) ?? Promise.resolve(0),
     ]);
 
     return {
@@ -62,6 +125,8 @@ export class AdminService {
       openReports,
       pendingKyc,
       pendingDeletions,
+      successfulTopupsCount,
+      platformWalletCoins,
     };
   }
 
@@ -94,6 +159,15 @@ export class AdminService {
         deletionRequestedAt: true,
         deletedAt: true,
         createdAt: true,
+        wallet: {
+          select: {
+            balanceCoins: true,
+            purchasedCoins: true,
+            bonusCoins: true,
+            lifetimeEarned: true,
+            lifetimeSpent: true,
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
       take: 100,
@@ -1026,6 +1100,313 @@ export class AdminService {
     return {
       message: 'Account deletion request cancelled and account restored to active status.',
       userId,
+    };
+  }
+
+  // --- Admin Coin Purchases Log (WalletTopupOrder) ---
+  async getCoinPurchases(params: {
+    status?: string;
+    query?: string;
+    from?: string;
+    to?: string;
+    page?: number;
+    limit?: number;
+  } = {}) {
+    const rawStatus = params.status || 'ALL';
+    if (!COIN_PURCHASE_STATUSES.includes(rawStatus as any)) {
+      throw new BadRequestException('status must be ALL, PENDING, SUCCESS, FAILED or REFUNDED');
+    }
+    if (params.query !== undefined && (typeof params.query !== 'string' || params.query.length > 100)) {
+      throw new BadRequestException('query must be a string of at most 100 characters');
+    }
+
+    const { page, limit, skip } = normalizePageLimit(params.page, params.limit, 50, 200);
+    const createdAt = buildCreatedAtRange(params.from, params.to);
+    const cleanQuery = params.query?.trim();
+
+    const baseWhere: any = {};
+    if (createdAt) baseWhere.createdAt = createdAt;
+    if (cleanQuery) {
+      baseWhere.OR = [
+        { orderId: { contains: cleanQuery, mode: 'insensitive' } },
+        { paymentId: { contains: cleanQuery, mode: 'insensitive' } },
+        { user: { name: { contains: cleanQuery, mode: 'insensitive' } } },
+        { user: { email: { contains: cleanQuery, mode: 'insensitive' } } },
+      ];
+    }
+
+    const where: any = { ...baseWhere };
+    if (rawStatus === 'REFUNDED') {
+      where.status = PaymentStatus.SUCCESS;
+      where.failureReason = 'REFUNDED';
+    } else if (rawStatus === 'SUCCESS') {
+      where.status = PaymentStatus.SUCCESS;
+      where.AND = [{ OR: [{ failureReason: null }, { failureReason: { not: 'REFUNDED' } }] }];
+    } else if (rawStatus === 'PENDING' || rawStatus === 'FAILED') {
+      where.status = rawStatus;
+    }
+
+    const notRefundedFilter = {
+      status: PaymentStatus.SUCCESS,
+      OR: [{ failureReason: null }, { failureReason: { not: 'REFUNDED' } }],
+    };
+
+    const [orders, total, paidAgg, refundedAgg, pendingCount, failedCount] = await Promise.all([
+      this.prisma.walletTopupOrder.findMany({
+        where,
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              role: true,
+              status: true,
+              deletedAt: true,
+            },
+          },
+          package: {
+            select: {
+              sku: true,
+              name: true,
+              coins: true,
+              bonusCoins: true,
+              totalCoins: true,
+              priceInr: true,
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.walletTopupOrder.count({ where }),
+      this.prisma.walletTopupOrder.aggregate({
+        where: { ...baseWhere, ...notRefundedFilter },
+        _sum: { amountInr: true, coinsToCredit: true },
+        _count: { _all: true },
+      }),
+      this.prisma.walletTopupOrder.aggregate({
+        where: { ...baseWhere, status: PaymentStatus.SUCCESS, failureReason: 'REFUNDED' },
+        _sum: { amountInr: true, coinsToCredit: true },
+        _count: { _all: true },
+      }),
+      this.prisma.walletTopupOrder.count({ where: { ...baseWhere, status: PaymentStatus.PENDING } }),
+      this.prisma.walletTopupOrder.count({ where: { ...baseWhere, status: PaymentStatus.FAILED } }),
+    ]);
+
+    const successOrders = paidAgg?._count?._all || 0;
+    const refundedOrders = refundedAgg?._count?._all || 0;
+    const grossInrCollected = Math.round(Number(paidAgg?._sum?.amountInr || 0) * 100) / 100;
+    const refundedInr = Math.round(Number(refundedAgg?._sum?.amountInr || 0) * 100) / 100;
+    const totalCoinsPurchased = paidAgg?._sum?.coinsToCredit || 0;
+
+    return {
+      data: orders.map((o) => ({
+        id: o.id,
+        orderId: o.orderId,
+        paymentId: o.paymentId || null,
+        provider: o.provider,
+        status: o.status,
+        effectiveStatus: o.status === PaymentStatus.SUCCESS && o.failureReason === 'REFUNDED' ? 'REFUNDED' : o.status,
+        failureReason: o.failureReason || null,
+        amountInr: Number(o.amountInr),
+        coinsToCredit: o.coinsToCredit,
+        package: o.package
+          ? {
+              sku: o.package.sku,
+              name: o.package.name,
+              coins: o.package.coins,
+              bonusCoins: o.package.bonusCoins,
+              totalCoins: o.package.totalCoins,
+              priceInr: Number(o.package.priceInr),
+            }
+          : null,
+        user: o.user
+          ? {
+              id: o.user.id,
+              name: o.user.name,
+              email: o.user.email,
+              role: o.user.role,
+              status: o.user.status,
+              deletedAt: o.user.deletedAt,
+            }
+          : null,
+        createdAt: o.createdAt,
+        updatedAt: o.updatedAt,
+      })),
+      summary: {
+        totalOrders: successOrders + refundedOrders + pendingCount + failedCount,
+        successOrders,
+        pendingOrders: pendingCount,
+        failedOrders: failedCount,
+        refundedOrders,
+        grossInrCollected,
+        refundedInr,
+        totalCoinsPurchased,
+      },
+      total,
+      page,
+      limit,
+      pages: Math.max(1, Math.ceil(total / limit)),
+    };
+  }
+
+  // --- Admin Complete Wallet Ledger (WalletTransaction) ---
+  async getCoinTransactions(params: {
+    type?: string;
+    category?: string;
+    userId?: string;
+    query?: string;
+    from?: string;
+    to?: string;
+    page?: number;
+    limit?: number;
+  } = {}) {
+    const rawType = params.type || 'ALL';
+    if (!WALLET_TX_TYPES.includes(rawType as any)) {
+      throw new BadRequestException('type must be ALL, CREDIT or DEBIT');
+    }
+    const rawCategory = params.category || 'ALL';
+    if (!WALLET_TX_CATEGORIES.includes(rawCategory as any)) {
+      throw new BadRequestException(
+        'category must be ALL, JOINING_BONUS, TOPUP_PURCHASE, STREAM_METERED_VIEW, DAKSHINA_OFFERING, ADMIN_ADJUSTMENT or PROMOTIONAL_REWARD',
+      );
+    }
+    if (params.userId !== undefined && (typeof params.userId !== 'string' || params.userId.length > 100)) {
+      throw new BadRequestException('userId must be a string of at most 100 characters');
+    }
+    if (params.query !== undefined && (typeof params.query !== 'string' || params.query.length > 100)) {
+      throw new BadRequestException('query must be a string of at most 100 characters');
+    }
+
+    const { page, limit, skip } = normalizePageLimit(params.page, params.limit, 50, 200);
+    const createdAt = buildCreatedAtRange(params.from, params.to);
+    const cleanUserId = params.userId?.trim();
+    const cleanQuery = params.query?.trim();
+
+    const baseWhere: any = {};
+    if (createdAt) baseWhere.createdAt = createdAt;
+    if (cleanUserId) {
+      baseWhere.wallet = { userId: cleanUserId };
+    }
+    if (cleanQuery) {
+      baseWhere.OR = [
+        { referenceId: { contains: cleanQuery, mode: 'insensitive' } },
+        { idempotencyKey: { contains: cleanQuery, mode: 'insensitive' } },
+        { wallet: { user: { name: { contains: cleanQuery, mode: 'insensitive' } } } },
+        { wallet: { user: { email: { contains: cleanQuery, mode: 'insensitive' } } } },
+      ];
+    }
+
+    const where: any = { ...baseWhere };
+    if (rawType !== 'ALL') where.type = rawType as WalletTxType;
+    if (rawCategory !== 'ALL') where.category = rawCategory as WalletTxCategory;
+
+    const [rows, total, groups, walletAgg] = await Promise.all([
+      this.prisma.walletTransaction.findMany({
+        where,
+        include: {
+          wallet: {
+            select: {
+              id: true,
+              balanceCoins: true,
+              user: {
+                select: {
+                  id: true,
+                  name: true,
+                  email: true,
+                  role: true,
+                  status: true,
+                  deletedAt: true,
+                },
+              },
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.walletTransaction.count({ where }),
+      this.prisma.walletTransaction.groupBy({
+        by: ['type', 'category'],
+        where: baseWhere,
+        _sum: { amountCoins: true },
+        _count: { _all: true },
+      }),
+      this.prisma.userWallet.aggregate({
+        where: cleanUserId ? { userId: cleanUserId } : undefined,
+        _sum: { balanceCoins: true },
+      }),
+    ]);
+
+    const streamIds = Array.from(
+      new Set(rows.map((r) => r.streamId).filter((id): id is string => typeof id === 'string' && id.length > 0)),
+    );
+    const streams = streamIds.length
+      ? await this.prisma.stream.findMany({
+          where: { id: { in: streamIds } },
+          select: { id: true, title: true },
+        })
+      : [];
+    const streamTitleById = new Map(streams.map((s) => [s.id, s.title]));
+
+    let totalCreditedCoins = 0;
+    let totalDebitedCoins = 0;
+    let totalEntries = 0;
+    const byCategory: Record<string, { type: string; count: number; coins: number }> = {};
+
+    for (const g of groups) {
+      const coins = g._sum?.amountCoins || 0;
+      const count = g._count?._all || 0;
+      totalEntries += count;
+      if (g.type === WalletTxType.CREDIT) totalCreditedCoins += coins;
+      else if (g.type === WalletTxType.DEBIT) totalDebitedCoins += coins;
+      byCategory[g.category] = { type: g.type, count, coins };
+    }
+
+    return {
+      data: rows.map((t) => ({
+        id: t.id,
+        type: t.type,
+        category: t.category,
+        isRefundClawback:
+          t.category === WalletTxCategory.ADMIN_ADJUSTMENT &&
+          typeof t.referenceId === 'string' &&
+          t.referenceId.startsWith('refund_'),
+        amountCoins: t.amountCoins,
+        balanceBefore: t.balanceBefore,
+        balanceAfter: t.balanceAfter,
+        streamId: t.streamId || null,
+        streamTitle: t.streamId ? streamTitleById.get(t.streamId) || null : null,
+        referenceId: t.referenceId || null,
+        idempotencyKey: t.idempotencyKey || null,
+        metadata: t.metadata || null,
+        createdAt: t.createdAt,
+        user: t.wallet?.user
+          ? {
+              id: t.wallet.user.id,
+              name: t.wallet.user.name,
+              email: t.wallet.user.email,
+              role: t.wallet.user.role,
+              status: t.wallet.user.status,
+              deletedAt: t.wallet.user.deletedAt,
+              currentBalanceCoins: t.wallet.balanceCoins ?? 0,
+            }
+          : null,
+      })),
+      summary: {
+        totalEntries,
+        totalCreditedCoins,
+        totalDebitedCoins,
+        activeWalletBalanceCoins: walletAgg?._sum?.balanceCoins || 0,
+        byCategory,
+      },
+      total,
+      page,
+      limit,
+      pages: Math.max(1, Math.ceil(total / limit)),
     };
   }
 }

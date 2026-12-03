@@ -35,6 +35,10 @@ import {
   Edit2,
   ChevronUp,
   ChevronDown,
+  ArrowDownLeft,
+  ArrowUpRight,
+  CreditCard,
+  Wallet,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { hasClientSession, purgeClientSession } from '@/lib/auth-session';
@@ -47,12 +51,14 @@ import {
   formatCoins,
   formatLocaleDate,
   formatLocaleDateTime,
+  formatSignedCoins,
   translateCategoryLabel,
 } from '@/lib/i18n/format';
 import {
   AdminTabKey,
   CONFIRM_COPY,
   ConfirmActionType,
+  formatTxCategory,
   translateAdminToken,
 } from './admin-i18n';
 
@@ -123,6 +129,74 @@ export default function AdminConsolePage() {
     platformTotalTransactions: 0,
   });
   const [searchLedger, setSearchLedger] = useState('');
+
+  // Coin Purchases & Complete Wallet Ledger State
+  const [coinLedgerSubTab, setCoinLedgerSubTab] = useState<'purchases' | 'transactions'>('purchases');
+  const [coinPurchasesData, setCoinPurchasesData] = useState<{
+    data: any[];
+    summary: {
+      totalOrders: number;
+      successOrders: number;
+      pendingOrders: number;
+      failedOrders: number;
+      refundedOrders: number;
+      grossInrCollected: number;
+      refundedInr: number;
+      totalCoinsPurchased: number;
+    };
+    total: number;
+    page: number;
+    pages: number;
+  }>({
+    data: [],
+    summary: {
+      totalOrders: 0,
+      successOrders: 0,
+      pendingOrders: 0,
+      failedOrders: 0,
+      refundedOrders: 0,
+      grossInrCollected: 0,
+      refundedInr: 0,
+      totalCoinsPurchased: 0,
+    },
+    total: 0,
+    page: 1,
+    pages: 1,
+  });
+  const [purchaseStatusFilter, setPurchaseStatusFilter] = useState<'ALL' | 'SUCCESS' | 'PENDING' | 'FAILED' | 'REFUNDED'>('ALL');
+  const [searchPurchases, setSearchPurchases] = useState('');
+  const [purchasePage, setPurchasePage] = useState(1);
+  const [loadingCoinPurchases, setLoadingCoinPurchases] = useState(false);
+
+  const [coinTransactionsData, setCoinTransactionsData] = useState<{
+    data: any[];
+    summary: {
+      totalEntries: number;
+      totalCreditedCoins: number;
+      totalDebitedCoins: number;
+      activeWalletBalanceCoins: number;
+    };
+    total: number;
+    page: number;
+    pages: number;
+  }>({
+    data: [],
+    summary: {
+      totalEntries: 0,
+      totalCreditedCoins: 0,
+      totalDebitedCoins: 0,
+      activeWalletBalanceCoins: 0,
+    },
+    total: 0,
+    page: 1,
+    pages: 1,
+  });
+  const [txTypeFilter, setTxTypeFilter] = useState<'ALL' | 'CREDIT' | 'DEBIT'>('ALL');
+  const [txCategoryFilter, setTxCategoryFilter] = useState<string>('ALL');
+  const [txUserFilter, setTxUserFilter] = useState<{ id: string; label: string } | null>(null);
+  const [searchTx, setSearchTx] = useState('');
+  const [txPage, setTxPage] = useState(1);
+  const [loadingCoinTx, setLoadingCoinTx] = useState(false);
 
   // Payout Modal State
   const [payoutModal, setPayoutModal] = useState<{ panditId: string; panditName: string; dueCoins: number; dueNetInr: number } | null>(null);
@@ -283,6 +357,14 @@ export default function AdminConsolePage() {
       const dakshinaRes = await fetch(`${apiUrl}/admin/dakshina-ledger`, authFetchOpts);
       if (dakshinaRes.ok) setDakshinaData(await dakshinaRes.json());
 
+      // 1.85. Coin Purchases & All Wallet Ledger Transactions
+      const [purchasesRes, coinTxRes] = await Promise.all([
+        fetch(`${apiUrl}/admin/coin-purchases?status=${purchaseStatusFilter}&page=${purchasePage}&limit=50`, authFetchOpts),
+        fetch(`${apiUrl}/admin/coin-transactions?type=${txTypeFilter}&category=${txCategoryFilter}&page=${txPage}&limit=50`, authFetchOpts),
+      ]);
+      if (purchasesRes.ok) setCoinPurchasesData(await purchasesRes.json());
+      if (coinTxRes.ok) setCoinTransactionsData(await coinTxRes.json());
+
       // 1.9. Pending Pandit Deletion Requests
       const delReqRes = await fetch(`${apiUrl}/admin/deletion-requests`, authFetchOpts);
       if (delReqRes.ok) setDeletionRequests(await delReqRes.json());
@@ -340,6 +422,9 @@ export default function AdminConsolePage() {
       fetchBookings(bookingStatusFilter);
     } else if (activeTab === 'dakshina') {
       fetchDakshinaLedger();
+    } else if (activeTab === 'coinLedger') {
+      fetchCoinPurchases();
+      fetchCoinTransactions();
     } else if (activeTab === 'deletionRequests') {
       fetchDeletionRequests();
     } else if (activeTab === 'categories') {
@@ -485,10 +570,91 @@ export default function AdminConsolePage() {
     }
   };
 
+  const fetchCoinPurchases = async (overrides?: {
+    status?: 'ALL' | 'SUCCESS' | 'PENDING' | 'FAILED' | 'REFUNDED';
+    query?: string;
+    page?: number;
+  }) => {
+    setLoadingCoinPurchases(true);
+    try {
+      const status = overrides?.status ?? purchaseStatusFilter;
+      const query = overrides?.query ?? searchPurchases;
+      const page = overrides?.page ?? purchasePage;
+      const params = new URLSearchParams({
+        status,
+        page: String(page),
+        limit: '50',
+      });
+      if (query.trim()) params.set('query', query.trim());
+      const res = await apiFetch<any>(`/admin/coin-purchases?${params.toString()}`);
+      if (res) setCoinPurchasesData(res);
+    } catch (err: any) {
+      toast.error(err?.message || L('Failed to load coin purchases.', 'कॉइन खरीद लॉग लोड नहीं हो सका।'));
+    } finally {
+      setLoadingCoinPurchases(false);
+    }
+  };
+
+  const fetchCoinTransactions = async (overrides?: {
+    type?: 'ALL' | 'CREDIT' | 'DEBIT';
+    category?: string;
+    userId?: string | null;
+    query?: string;
+    page?: number;
+  }) => {
+    setLoadingCoinTx(true);
+    try {
+      const type = overrides?.type ?? txTypeFilter;
+      const category = overrides?.category ?? txCategoryFilter;
+      const userId = overrides?.userId !== undefined ? overrides.userId : txUserFilter?.id || null;
+      const query = overrides?.query ?? searchTx;
+      const page = overrides?.page ?? txPage;
+      const params = new URLSearchParams({
+        type,
+        category,
+        page: String(page),
+        limit: '50',
+      });
+      if (userId) params.set('userId', userId);
+      if (query.trim()) params.set('query', query.trim());
+      const res = await apiFetch<any>(`/admin/coin-transactions?${params.toString()}`);
+      if (res) setCoinTransactionsData(res);
+    } catch (err: any) {
+      toast.error(err?.message || L('Failed to load coin transaction ledger.', 'कॉइन लेन-देन बही लोड नहीं हो सकी।'));
+    } finally {
+      setLoadingCoinTx(false);
+    }
+  };
+
+  const jumpToUserCoinLedger = (u: { id: string; name?: string; email?: string }) => {
+    const label = u.name ? `${u.name}${u.email ? ` (${u.email})` : ''}` : u.email || u.id;
+    setTxUserFilter({ id: u.id, label });
+    setTxTypeFilter('ALL');
+    setTxCategoryFilter('ALL');
+    setSearchTx('');
+    setTxPage(1);
+    setCoinLedgerSubTab('transactions');
+    setActiveTab('coinLedger');
+    fetchCoinTransactions({ type: 'ALL', category: 'ALL', userId: u.id, query: '', page: 1 });
+  };
+
   // Neutralise spreadsheet formula injection (=, +, -, @) and quotes in exported text.
   const csvSafe = (v: any) => {
     const t = String(v ?? '').replace(/"/g, '""');
     return /^[=+\-@\t\r]/.test(t) ? `'${t}` : t;
+  };
+
+  const downloadCsv = (filenamePrefix: string, headers: string[], rows: Array<Array<string | number>>) => {
+    const csvBody = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob(['\uFEFF' + csvBody], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', `${filenamePrefix}_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 5_000);
   };
 
   const exportDakshinaCsv = () => {
@@ -522,20 +688,78 @@ export default function AdminConsolePage() {
       p.lastDakshinaAt ? `"${new Date(p.lastDakshinaAt).toISOString()}"` : 'N/A',
       p.lastPaidAt ? `"${new Date(p.lastPaidAt).toISOString()}"` : 'N/A',
     ]);
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute(
-      'download',
-      `paramdarshan_dakshina_ledger_${new Date().toISOString().split('T')[0]}.csv`,
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsv('paramdarshan_dakshina_ledger', headers, rows);
     toast.success(L('Dakshina Ledger CSV exported successfully!', 'दक्षिणा बही CSV सफलतापूर्वक निर्यात हुई!'));
+  };
+
+  const exportCoinPurchasesCsv = () => {
+    if (!coinPurchasesData.data.length) {
+      toast.error(L('No coin purchase orders to export.', 'निर्यात करने के लिए कोई कॉइन खरीद ऑर्डर नहीं है।'));
+      return;
+    }
+    const headers = [
+      'Order ID',
+      'Payment ID',
+      'Status',
+      'User Name',
+      'User Email',
+      'Package',
+      'Coins Credited',
+      'Amount (INR)',
+      'Provider',
+      'Failure Reason',
+      'Created At',
+    ];
+    const rows = coinPurchasesData.data.map((o) => [
+      `"${csvSafe(o.orderId)}"`,
+      `"${csvSafe(o.paymentId || '')}"`,
+      `"${csvSafe(o.effectiveStatus || o.status)}"`,
+      `"${csvSafe(o.user?.name || '')}"`,
+      `"${csvSafe(o.user?.email || '')}"`,
+      `"${csvSafe(o.package?.name || o.package?.sku || '')}"`,
+      o.coinsToCredit ?? 0,
+      Number(o.amountInr ?? 0).toFixed(2),
+      `"${csvSafe(o.provider || '')}"`,
+      `"${csvSafe(o.failureReason || '')}"`,
+      o.createdAt ? `"${new Date(o.createdAt).toISOString()}"` : 'N/A',
+    ]);
+    downloadCsv('paramdarshan_coin_purchases', headers, rows);
+    toast.success(L('Coin purchases CSV exported successfully!', 'कॉइन खरीद CSV सफलतापूर्वक निर्यात हुई!'));
+  };
+
+  const exportCoinTransactionsCsv = () => {
+    if (!coinTransactionsData.data.length) {
+      toast.error(L('No coin transactions to export.', 'निर्यात करने के लिए कोई कॉइन लेन-देन नहीं है।'));
+      return;
+    }
+    const headers = [
+      'Transaction ID',
+      'User Name',
+      'User Email',
+      'Type',
+      'Category',
+      'Amount Coins',
+      'Balance Before',
+      'Balance After',
+      'Stream Title',
+      'Reference ID',
+      'Created At',
+    ];
+    const rows = coinTransactionsData.data.map((t) => [
+      `"${csvSafe(t.id)}"`,
+      `"${csvSafe(t.user?.name || '')}"`,
+      `"${csvSafe(t.user?.email || '')}"`,
+      `"${csvSafe(t.type)}"`,
+      `"${csvSafe(t.isRefundClawback ? 'RAZORPAY_REFUND' : t.category)}"`,
+      t.type === 'CREDIT' ? t.amountCoins : -Math.abs(t.amountCoins || 0),
+      t.balanceBefore ?? 0,
+      t.balanceAfter ?? 0,
+      `"${csvSafe(t.streamTitle || '')}"`,
+      `"${csvSafe(t.referenceId || '')}"`,
+      t.createdAt ? `"${new Date(t.createdAt).toISOString()}"` : 'N/A',
+    ]);
+    downloadCsv('paramdarshan_coin_transactions', headers, rows);
+    toast.success(L('Coin transaction ledger CSV exported successfully!', 'कॉइन लेन-देन बही CSV सफलतापूर्वक निर्यात हुई!'));
   };
 
   const handleSaveBanner = async (newEnabled?: boolean) => {
@@ -983,6 +1207,10 @@ export default function AdminConsolePage() {
           { key: 'categories', label: `${L('Stream Categories', 'प्रसारण श्रेणियाँ')} (${categoriesList.length})` },
           { key: 'bookings', label: `${L('Dakshina Offerings', 'दक्षिणा अर्पण')} (${bookingsTotal || bookingsList.length})` },
           { key: 'dakshina', label: L('Dakshina Ledger', 'दक्षिणा बही') },
+          {
+            key: 'coinLedger',
+            label: `${L('Coin Purchases & Ledger', 'कॉइन खरीद व बही')} (${coinPurchasesData.summary?.totalOrders || coinPurchasesData.total || 0})`,
+          },
           { key: 'deletionRequests', label: `${L('Deletion Requests', 'खाता विलोपन अनुरोध')} (${deletionRequests.length})` },
           { key: 'kyc', label: `${L('Pending KYC', 'लंबित KYC')} (${kycList.length})` },
           { key: 'streams', label: `${L('Live Monitor', 'लाइव निगरानी')} (${liveStreams.length})` },
@@ -1885,6 +2113,523 @@ export default function AdminConsolePage() {
         </div>
       )}
 
+      {/* Tab: Coin Purchases & Complete Wallet Ledger */}
+      {activeTab === 'coinLedger' && (
+        <div className="space-y-6">
+          {/* Sub-Tab Switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-stone-900/70 p-3 rounded-2xl border border-stone-800">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCoinLedgerSubTab('purchases')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
+                  coinLedgerSubTab === 'purchases'
+                    ? 'bg-orange-700 text-white shadow'
+                    : 'bg-stone-950 text-stone-300 hover:text-white border border-stone-800'
+                }`}
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                {L('Coin Purchases (₹ / Orders)', 'कॉइन खरीद (₹ / ऑर्डर)')} ({coinPurchasesData.summary?.totalOrders ?? 0})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCoinLedgerSubTab('transactions')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
+                  coinLedgerSubTab === 'transactions'
+                    ? 'bg-orange-700 text-white shadow'
+                    : 'bg-stone-950 text-stone-300 hover:text-white border border-stone-800'
+                }`}
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                {L('All Coin Transactions (Ledger)', 'सभी कॉइन लेन-देन (बही-खाता)')} ({coinTransactionsData.summary?.totalEntries ?? 0})
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={coinLedgerSubTab === 'purchases' ? exportCoinPurchasesCsv : exportCoinTransactionsCsv}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-stone-950 hover:bg-stone-800 text-gold border border-gold/30 rounded-xl text-xs font-bold transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {coinLedgerSubTab === 'purchases'
+                ? L('Export Purchases CSV', 'खरीद CSV निर्यात करें')
+                : L('Export Ledger CSV', 'बही CSV निर्यात करें')}
+            </button>
+          </div>
+
+          {coinLedgerSubTab === 'purchases' ? (
+            <div className="space-y-6">
+              {/* Purchases KPI Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div className="bg-stone-900 border border-stone-800 p-4 rounded-2xl shadow-sm">
+                  <span className="text-[11px] text-stone-400 uppercase font-semibold block">
+                    {L('Gross INR Collected', 'कुल प्राप्त राशि (₹)')}
+                  </span>
+                  <span className="text-2xl font-extrabold text-emerald-400 mt-1 block">
+                    ₹{(coinPurchasesData.summary?.grossInrCollected ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                  <span className="text-[11px] text-stone-500 block mt-0.5">
+                    {formatCoins(coinPurchasesData.summary?.totalCoinsPurchased ?? 0, lang)} {L('credited', 'क्रेडिट हुए')}
+                  </span>
+                </div>
+                <div className="bg-stone-900 border border-stone-800 p-4 rounded-2xl shadow-sm">
+                  <span className="text-[11px] text-emerald-400 uppercase font-semibold block">
+                    {L('Paid Orders', 'सफल ऑर्डर')}
+                  </span>
+                  <span className="text-2xl font-extrabold text-emerald-400 mt-1 block">
+                    {coinPurchasesData.summary?.successOrders ?? 0}
+                  </span>
+                  <span className="text-[11px] text-stone-500 block mt-0.5">
+                    {L('of', 'कुल में से')} {coinPurchasesData.summary?.totalOrders ?? 0} {L('orders', 'ऑर्डर')}
+                  </span>
+                </div>
+                <div className="bg-stone-900 border border-stone-800 p-4 rounded-2xl shadow-sm">
+                  <span className="text-[11px] text-amber-400 uppercase font-semibold block">
+                    {L('Pending / Uncompleted', 'लंबित / अपूर्ण')}
+                  </span>
+                  <span className="text-2xl font-extrabold text-amber-400 mt-1 block">
+                    {coinPurchasesData.summary?.pendingOrders ?? 0}
+                  </span>
+                  <span className="text-[11px] text-stone-500 block mt-0.5">
+                    {L('Failed:', 'विफल:')} {coinPurchasesData.summary?.failedOrders ?? 0}
+                  </span>
+                </div>
+                <div className="bg-stone-900 border border-stone-800 p-4 rounded-2xl shadow-sm">
+                  <span className="text-[11px] text-rose-400 uppercase font-semibold block">
+                    {L('Refunded Orders', 'रिफंड किए गए ऑर्डर')}
+                  </span>
+                  <span className="text-2xl font-extrabold text-rose-400 mt-1 block">
+                    {coinPurchasesData.summary?.refundedOrders ?? 0}
+                  </span>
+                  <span className="text-[11px] text-stone-500 block mt-0.5">
+                    ₹{(coinPurchasesData.summary?.refundedInr ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {L('reversed', 'वापस')}
+                  </span>
+                </div>
+              </div>
+
+              {/* Filter & Search Bar */}
+              <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-stone-900/60 p-4 rounded-2xl border border-stone-800">
+                <div className="flex items-center gap-2 flex-1 max-w-lg">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
+                    <input
+                      type="text"
+                      value={searchPurchases}
+                      onChange={(e) => setSearchPurchases(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          setPurchasePage(1);
+                          fetchCoinPurchases({ query: searchPurchases, page: 1 });
+                        }
+                      }}
+                      placeholder={L('Search devotee, email, order_... or pay_...', 'भक्त, ईमेल, order_... या pay_... खोजें...')}
+                      className="w-full pl-9 pr-4 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-white placeholder-stone-500 focus:outline-none focus:border-gold"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPurchasePage(1);
+                      fetchCoinPurchases({ query: searchPurchases, page: 1 });
+                    }}
+                    className="px-3.5 py-2 bg-amber-700 hover:bg-amber-600 text-white rounded-xl text-xs font-bold transition shrink-0"
+                  >
+                    {L('Search', 'खोजें')}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {(['ALL', 'SUCCESS', 'PENDING', 'FAILED', 'REFUNDED'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => {
+                        setPurchaseStatusFilter(st);
+                        setPurchasePage(1);
+                        fetchCoinPurchases({ status: st, page: 1 });
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap ${
+                        purchaseStatusFilter === st
+                          ? 'bg-orange-700 text-white font-bold shadow'
+                          : 'bg-stone-950 text-stone-400 hover:text-white border border-stone-800'
+                      }`}
+                    >
+                      {st === 'ALL' ? L('All Orders', 'सभी ऑर्डर') : translateAdminToken(st, lang)}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => fetchCoinPurchases()}
+                    className="p-2 bg-stone-950 hover:bg-stone-800 text-stone-400 hover:text-white rounded-lg border border-stone-800 transition"
+                    title={L('Refresh', 'रिफ़्रेश करें')}
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingCoinPurchases ? 'animate-spin' : ''}`} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Orders List */}
+              <div className="space-y-3">
+                {coinPurchasesData.data.map((o) => {
+                  const eff = o.effectiveStatus || o.status;
+                  return (
+                    <div
+                      key={o.id}
+                      className="bg-stone-900 border border-stone-800 p-4 rounded-2xl shadow-md hover:border-gold/30 transition flex flex-col lg:flex-row justify-between gap-4 text-xs"
+                    >
+                      <div className="space-y-1.5 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-white text-sm">{o.user?.name || L('Unknown User', 'अज्ञात उपयोगकर्ता')}</span>
+                          {o.user?.email && <span className="text-stone-400 font-mono text-[11px]">({o.user.email})</span>}
+                          {o.user?.role && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-stone-800 text-stone-300 border border-stone-700">
+                              {translateAdminToken(o.user.role, lang)}
+                            </span>
+                          )}
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                              eff === 'SUCCESS'
+                                ? 'bg-emerald-950/70 text-emerald-400 border border-emerald-500/40'
+                                : eff === 'REFUNDED'
+                                ? 'bg-rose-950/70 text-rose-300 border border-rose-500/40'
+                                : eff === 'PENDING'
+                                ? 'bg-amber-950/70 text-amber-300 border border-amber-500/40'
+                                : 'bg-red-950/70 text-red-400 border border-red-500/40'
+                            }`}
+                          >
+                            {translateAdminToken(eff, lang)}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-stone-950 text-stone-400 border border-stone-800">
+                            {translateAdminToken(o.provider, lang)}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-stone-300">
+                          <span>
+                            <span className="text-stone-500">{L('Package:', 'पैकेज:')}</span>{' '}
+                            <strong className="text-gold">{o.package?.name || o.package?.sku || L('Custom Pack', 'कस्टम पैक')}</strong>{' '}
+                            {o.package && (
+                              <span className="text-stone-400">
+                                ({o.package.coins}{o.package.bonusCoins > 0 ? ` + ${o.package.bonusCoins} ${L('bonus', 'बोनस')}` : ''})
+                              </span>
+                            )}
+                          </span>
+                          <span>
+                            <span className="text-stone-500">{L('Paid:', 'राशि:')}</span>{' '}
+                            <strong className="text-emerald-400">₹{Number(o.amountInr || 0).toFixed(2)}</strong>
+                          </span>
+                          <span>
+                            <span className="text-stone-500">{L('Coins:', 'कॉइन:')}</span>{' '}
+                            <strong className="text-amber-400">{formatCoins(o.coinsToCredit || 0, lang)}</strong>
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-stone-400 pt-0.5">
+                          <span>{L('Order:', 'ऑर्डर:')} {o.orderId}</span>
+                          {o.paymentId && <span>• {L('Payment:', 'भुगतान:')} {o.paymentId}</span>}
+                        </div>
+
+                        {o.failureReason && o.failureReason !== 'REFUNDED' && (
+                          <div className="text-[11px] text-amber-300 bg-amber-950/40 border border-amber-700/40 rounded-lg px-2.5 py-1 inline-block">
+                            {L('Gateway note:', 'गेटवे विवरण:')} {o.failureReason}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex lg:flex-col items-end justify-between gap-2 shrink-0 text-[11px] text-stone-400 font-mono">
+                        <span>{formatLocaleDateTime(o.createdAt, lang)}</span>
+                        {o.user?.id && (
+                          <button
+                            type="button"
+                            onClick={() => jumpToUserCoinLedger(o.user)}
+                            className="px-2.5 py-1 rounded-lg bg-stone-950 hover:bg-stone-800 text-gold border border-gold/25 font-sans text-[11px] font-semibold transition"
+                          >
+                            {L('User Ledger', 'उपयोगकर्ता बही')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {coinPurchasesData.data.length === 0 && (
+                  <div className="bg-stone-900 border border-stone-800 p-10 text-center rounded-2xl text-stone-400 text-xs">
+                    {L('No coin purchase orders match the current filter.', 'वर्तमान फ़िल्टर से मेल खाने वाला कोई कॉइन खरीद ऑर्डर नहीं मिला।')}
+                  </div>
+                )}
+
+                {coinPurchasesData.pages > 1 && (
+                  <div className="flex items-center justify-between bg-stone-900/60 p-3 rounded-2xl border border-stone-800 text-xs">
+                    <span className="text-stone-400">
+                      {L('Page', 'पृष्ठ')} {coinPurchasesData.page} / {coinPurchasesData.pages} ({coinPurchasesData.total} {L('records', 'रिकॉर्ड')})
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={purchasePage <= 1 || loadingCoinPurchases}
+                        onClick={() => {
+                          const next = Math.max(1, purchasePage - 1);
+                          setPurchasePage(next);
+                          fetchCoinPurchases({ page: next });
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-stone-950 border border-stone-800 text-stone-300 disabled:opacity-40"
+                      >
+                        {L('Previous', 'पिछला')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={purchasePage >= coinPurchasesData.pages || loadingCoinPurchases}
+                        onClick={() => {
+                          const next = purchasePage + 1;
+                          setPurchasePage(next);
+                          fetchCoinPurchases({ page: next });
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-stone-950 border border-stone-800 text-stone-300 disabled:opacity-40"
+                      >
+                        {L('Next', 'अगला')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {/* Ledger KPI Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div className="bg-stone-900 border border-stone-800 p-4 rounded-2xl shadow-sm">
+                  <span className="text-[11px] text-stone-400 uppercase font-semibold block">
+                    {L('Ledger Entries', 'कुल प्रविष्टियाँ')}
+                  </span>
+                  <span className="text-2xl font-extrabold text-white mt-1 block">
+                    {coinTransactionsData.summary?.totalEntries ?? 0}
+                  </span>
+                </div>
+                <div className="bg-stone-900 border border-stone-800 p-4 rounded-2xl shadow-sm">
+                  <span className="text-[11px] text-emerald-400 uppercase font-semibold block">
+                    {L('Total Credited Coins', 'कुल जमा कॉइन (+)')}
+                  </span>
+                  <span className="text-2xl font-extrabold text-emerald-400 mt-1 block">
+                    {formatCoins(coinTransactionsData.summary?.totalCreditedCoins ?? 0, lang)}
+                  </span>
+                </div>
+                <div className="bg-stone-900 border border-stone-800 p-4 rounded-2xl shadow-sm">
+                  <span className="text-[11px] text-amber-400 uppercase font-semibold block">
+                    {L('Total Debited Coins', 'कुल व्यय कॉइन (-)')}
+                  </span>
+                  <span className="text-2xl font-extrabold text-amber-400 mt-1 block">
+                    {formatCoins(coinTransactionsData.summary?.totalDebitedCoins ?? 0, lang)}
+                  </span>
+                </div>
+                <div className="bg-stone-900 border border-stone-800 p-4 rounded-2xl shadow-sm">
+                  <span className="text-[11px] text-gold uppercase font-semibold block">
+                    {L('Active Wallet Balance', 'वर्तमान वॉलेट शेष')}
+                  </span>
+                  <span className="text-2xl font-extrabold text-gold mt-1 block">
+                    {formatCoins(coinTransactionsData.summary?.activeWalletBalanceCoins ?? 0, lang)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Filter & Search Bar */}
+              <div className="space-y-3 bg-stone-900/60 p-4 rounded-2xl border border-stone-800">
+                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 flex-1 max-w-lg">
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 absolute left-3 top-2.5 text-stone-400" />
+                      <input
+                        type="text"
+                        value={searchTx}
+                        onChange={(e) => setSearchTx(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            setTxPage(1);
+                            fetchCoinTransactions({ query: searchTx, page: 1 });
+                          }
+                        }}
+                        placeholder={L('Search user, email, order_... or reference ID...', 'उपयोगकर्ता, ईमेल या संदर्भ ID खोजें...')}
+                        className="w-full pl-9 pr-4 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-white placeholder-stone-500 focus:outline-none focus:border-gold"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTxPage(1);
+                        fetchCoinTransactions({ query: searchTx, page: 1 });
+                      }}
+                      className="px-3.5 py-2 bg-amber-700 hover:bg-amber-600 text-white rounded-xl text-xs font-bold transition shrink-0"
+                    >
+                      {L('Search', 'खोजें')}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {(['ALL', 'CREDIT', 'DEBIT'] as const).map((tp) => (
+                      <button
+                        key={tp}
+                        type="button"
+                        onClick={() => {
+                          setTxTypeFilter(tp);
+                          setTxPage(1);
+                          fetchCoinTransactions({ type: tp, page: 1 });
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                          txTypeFilter === tp
+                            ? 'bg-orange-700 text-white font-bold shadow'
+                            : 'bg-stone-950 text-stone-400 hover:text-white border border-stone-800'
+                        }`}
+                      >
+                        {tp === 'ALL' ? L('All Types', 'सभी प्रकार') : translateAdminToken(tp, lang)}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => fetchCoinTransactions()}
+                      className="p-2 bg-stone-950 hover:bg-stone-800 text-stone-400 hover:text-white rounded-lg border border-stone-800 transition"
+                      title={L('Refresh', 'रिफ़्रेश करें')}
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loadingCoinTx ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+                  {['ALL', 'TOPUP_PURCHASE', 'JOINING_BONUS', 'STREAM_METERED_VIEW', 'DAKSHINA_OFFERING', 'ADMIN_ADJUSTMENT', 'PROMOTIONAL_REWARD'].map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        setTxCategoryFilter(cat);
+                        setTxPage(1);
+                        fetchCoinTransactions({ category: cat, page: 1 });
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition whitespace-nowrap ${
+                        txCategoryFilter === cat
+                          ? 'bg-amber-700 text-white font-bold'
+                          : 'bg-stone-950 text-stone-400 hover:text-white border border-stone-800'
+                      }`}
+                    >
+                      {cat === 'ALL' ? L('All Categories', 'सभी श्रेणियाँ') : formatTxCategory(cat, lang)}
+                    </button>
+                  ))}
+
+                  {txUserFilter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTxUserFilter(null);
+                        setTxPage(1);
+                        fetchCoinTransactions({ userId: null, page: 1 });
+                      }}
+                      className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-950/70 text-amber-300 border border-amber-500/40 text-[11px] font-semibold shrink-0"
+                    >
+                      <span>{L('User:', 'उपयोगकर्ता:')} {txUserFilter.label}</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Ledger Rows */}
+              <div className="space-y-2.5">
+                {coinTransactionsData.data.map((t) => {
+                  const isCredit = t.type === 'CREDIT';
+                  const catLabel = formatTxCategory(t.category, lang, Boolean(t.isRefundClawback));
+
+                  return (
+                    <div
+                      key={t.id}
+                      className="bg-stone-900 border border-stone-800 p-4 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs shadow-md"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div
+                          className={`p-2 rounded-xl border shrink-0 ${
+                            isCredit
+                              ? 'bg-emerald-950/60 border-emerald-500/30 text-emerald-400'
+                              : 'bg-amber-950/60 border-amber-500/30 text-amber-400'
+                          }`}
+                        >
+                          {isCredit ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
+                        </div>
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-white">{catLabel}</span>
+                            {t.user && (
+                              <span className="text-stone-300 font-semibold">
+                                • {t.user.name} <span className="text-stone-500 font-mono text-[11px]">({t.user.email})</span>
+                              </span>
+                            )}
+                            {t.streamTitle && (
+                              <span className="px-2 py-0.5 rounded bg-stone-950 text-gold border border-gold/20 text-[10px] font-semibold truncate max-w-xs">
+                                {t.streamTitle}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-stone-400">
+                            <span>
+                              {L('Balance:', 'शेष:')} {t.balanceBefore} → <strong className="text-stone-200">{t.balanceAfter}</strong>
+                            </span>
+                            {t.referenceId && <span>• {L('Ref:', 'संदर्भ:')} {t.referenceId}</span>}
+                            {t.metadata?.packageSku && <span>• {t.metadata.packageSku}</span>}
+                            {t.metadata?.paymentId && <span>• {t.metadata.paymentId}</span>}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex lg:flex-col items-end justify-between gap-1 shrink-0">
+                        <span className={`text-sm font-extrabold ${isCredit ? 'text-emerald-400' : 'text-amber-400'}`}>
+                          {formatSignedCoins(t.amountCoins || 0, isCredit, lang)}
+                        </span>
+                        <span className="text-[11px] text-stone-500 font-mono">{formatLocaleDateTime(t.createdAt, lang)}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {coinTransactionsData.data.length === 0 && (
+                  <div className="bg-stone-900 border border-stone-800 p-10 text-center rounded-2xl text-stone-400 text-xs">
+                    {L('No wallet transaction records found matching current criteria.', 'वर्तमान मानदंडों से मेल खाने वाला कोई कॉइन लेन-देन रिकॉर्ड नहीं मिला।')}
+                  </div>
+                )}
+
+                {coinTransactionsData.pages > 1 && (
+                  <div className="flex items-center justify-between bg-stone-900/60 p-3 rounded-2xl border border-stone-800 text-xs">
+                    <span className="text-stone-400">
+                      {L('Page', 'पृष्ठ')} {coinTransactionsData.page} / {coinTransactionsData.pages} ({coinTransactionsData.total} {L('entries', 'प्रविष्टियाँ')})
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={txPage <= 1 || loadingCoinTx}
+                        onClick={() => {
+                          const next = Math.max(1, txPage - 1);
+                          setTxPage(next);
+                          fetchCoinTransactions({ page: next });
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-stone-950 border border-stone-800 text-stone-300 disabled:opacity-40"
+                      >
+                        {L('Previous', 'पिछला')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={txPage >= coinTransactionsData.pages || loadingCoinTx}
+                        onClick={() => {
+                          const next = txPage + 1;
+                          setTxPage(next);
+                          fetchCoinTransactions({ page: next });
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-stone-950 border border-stone-800 text-stone-300 disabled:opacity-40"
+                      >
+                        {L('Next', 'अगला')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Tab: Pandit Account Deletion Requests (payout settlement gate) */}
       {activeTab === 'deletionRequests' && (
         <div className="space-y-4">
@@ -2462,6 +3207,18 @@ export default function AdminConsolePage() {
                         <Lock className="w-3 h-3" /> {L('No 2FA', '2FA नहीं')}
                       </span>
                     )}
+                    {/* Live Wallet Coin Balance Pill */}
+                    <span
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950/60 text-amber-300 border border-amber-500/30"
+                      title={
+                        lang === 'hi'
+                          ? `खरीदे: ${u.wallet?.purchasedCoins ?? 0} • बोनस: ${u.wallet?.bonusCoins ?? 0}`
+                          : `Purchased: ${u.wallet?.purchasedCoins ?? 0} • Bonus: ${u.wallet?.bonusCoins ?? 0}`
+                      }
+                    >
+                      <Coins className="w-3 h-3 text-gold" />
+                      {formatCoins(u.wallet?.balanceCoins ?? 0, lang)}
+                    </span>
                   </div>
 
                   <div className="text-[11px] text-stone-500 font-mono">
@@ -2470,6 +3227,13 @@ export default function AdminConsolePage() {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                  <button
+                    type="button"
+                    onClick={() => jumpToUserCoinLedger(u)}
+                    className="px-3 py-1.5 bg-stone-950 hover:bg-stone-800 text-gold border border-gold/25 rounded-xl text-xs font-semibold transition"
+                  >
+                    {L('Coin Ledger', 'कॉइन बही')}
+                  </button>
                   {u.deletedAt ? (
                     <span className="px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-stone-950 text-stone-500 border border-stone-800">
                       {L('Erased (DPDP)', 'मिटाया गया (DPDP)')}

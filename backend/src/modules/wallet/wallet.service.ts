@@ -666,7 +666,7 @@ export class WalletService {
   async verifyTopup(userId: string, dto: VerifyTopupDto) {
     const order = await this.prisma.walletTopupOrder.findUnique({
       where: { orderId: dto.orderId },
-      include: { package: true },
+      include: { package: true, user: { select: { email: true } } },
     });
 
     if (!order || order.userId !== userId) {
@@ -734,8 +734,36 @@ export class WalletService {
           balanceAfter: wallet.balanceCoins,
           referenceId: order.orderId,
           idempotencyKey: `topup_${order.id}`,
+          metadata: {
+            packageSku: order.package.sku,
+            packageName: order.package.name,
+            baseCoins: order.package.coins,
+            bonusCoins: order.package.bonusCoins,
+            amountInr: Number(order.amountInr),
+            paymentId: dto.paymentId,
+            source: 'VERIFY_CALLBACK',
+          },
         },
       });
+
+      if ((tx as any).auditLog?.create) {
+        await (tx as any).auditLog.create({
+          data: {
+            actorId: userId,
+            actorEmail: order.user?.email || 'devotee@paramdarshan.com',
+            action: 'PAYMENT_TOPUP_CREDITED',
+            targetResource: `WalletTopupOrder:${order.id}`,
+            details: {
+              orderId: order.orderId,
+              paymentId: dto.paymentId,
+              packageSku: order.package.sku,
+              coinsCredited: order.coinsToCredit,
+              amountInr: Number(order.amountInr),
+              source: 'VERIFY_CALLBACK',
+            },
+          },
+        });
+      }
 
       return {
         success: true,

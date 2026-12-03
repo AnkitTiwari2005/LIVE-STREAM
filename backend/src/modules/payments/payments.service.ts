@@ -362,6 +362,14 @@ export class PaymentsService {
                   balanceAfter: after,
                   referenceId: `refund_${paymentId}`,
                   idempotencyKey: idemKey,
+                  metadata: {
+                    reason: 'RAZORPAY_REFUND',
+                    orderId: topupOrder.orderId,
+                    paymentId,
+                    refundId: refund?.id ?? null,
+                    coinsRequested: wantCoins,
+                    coinsUncollected: shortfall,
+                  },
                 },
               });
             }
@@ -463,8 +471,35 @@ export class PaymentsService {
                 balanceAfter: wallet.balanceCoins,
                 referenceId: topupOrder.orderId,
                 idempotencyKey: `topup_wh_${topupOrder.id}`,
+                metadata: {
+                  packageSku: topupOrder.package?.sku ?? null,
+                  packageName: topupOrder.package?.name ?? null,
+                  baseCoins: purchasedCoins,
+                  bonusCoins,
+                  amountInr: Number(topupOrder.amountInr),
+                  paymentId: paymentId || null,
+                  source: 'WEBHOOK',
+                },
               },
             });
+            if ((tx as any).auditLog?.create) {
+              await (tx as any).auditLog.create({
+                data: {
+                  actorId: topupOrder.userId,
+                  actorEmail: 'system@razorpay.webhook',
+                  action: 'PAYMENT_TOPUP_CREDITED',
+                  targetResource: `WalletTopupOrder:${topupOrder.id}`,
+                  details: {
+                    orderId: topupOrder.orderId,
+                    paymentId: paymentId || null,
+                    packageSku: topupOrder.package?.sku ?? null,
+                    coinsCredited: topupOrder.coinsToCredit,
+                    amountInr: Number(topupOrder.amountInr),
+                    source: 'WEBHOOK',
+                  },
+                },
+              });
+            }
             this.logger.log(`Webhook reconciled Wallet topup [${topupOrder.id}] as SUCCESS`);
           }
         });

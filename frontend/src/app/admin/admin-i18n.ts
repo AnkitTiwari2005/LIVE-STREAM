@@ -6,6 +6,7 @@ export type AdminTabKey =
   | 'categories'
   | 'bookings'
   | 'dakshina'
+  | 'coinLedger'
   | 'deletionRequests'
   | 'kyc'
   | 'streams'
@@ -30,6 +31,18 @@ export const ADMIN_STATUS_HI: Record<string, string> = {
   REJECTED: 'अस्वीकृत',
   SUCCESS: 'सफल',
   FAILED: 'विफल',
+  REFUNDED: 'धनवापसी (रिफंड)',
+  CREDIT: 'जमा (+)',
+  DEBIT: 'व्यय (-)',
+  RAZORPAY: 'रेज़रपे (Razorpay)',
+  CASHFREE: 'कैशफ़्री (Cashfree)',
+  MOCK: 'मॉक परीक्षण',
+  JOINING_BONUS: 'स्वागत दर्शन बोनस',
+  TOPUP_PURCHASE: 'पवित्र कॉइन रिचार्ज',
+  STREAM_METERED_VIEW: 'लाइव दर्शन समय शुल्क',
+  DAKSHINA_OFFERING: 'दक्षिणा अर्पण',
+  ADMIN_ADJUSTMENT: 'व्यवस्थापक समायोजन / रिफंड',
+  PROMOTIONAL_REWARD: 'प्रचार पुरस्कार',
   ACTIVE: 'सक्रिय',
   SUSPENDED: 'निलंबित',
   BANNED: 'प्रतिबंधित',
@@ -51,6 +64,22 @@ export function translateAdminToken(token: string | undefined | null, lang: Lang
   if (!token) return '';
   if (lang !== 'hi') return token;
   return ADMIN_STATUS_HI[token] || token;
+}
+
+const TX_CATEGORY_LABELS: Record<string, { en: string; hi: string }> = {
+  TOPUP_PURCHASE: { en: 'Coin Recharge', hi: 'पवित्र कॉइन रिचार्ज' },
+  JOINING_BONUS: { en: 'Welcome Bonus', hi: 'स्वागत दर्शन बोनस' },
+  STREAM_METERED_VIEW: { en: 'Watch Time Debit', hi: 'लाइव दर्शन समय शुल्क' },
+  DAKSHINA_OFFERING: { en: 'Dakshina Offering', hi: 'दक्षिणा अर्पण' },
+  ADMIN_ADJUSTMENT: { en: 'Admin / Refund', hi: 'व्यवस्थापक समायोजन / रिफंड' },
+  PROMOTIONAL_REWARD: { en: 'Promo Reward', hi: 'प्रचार पुरस्कार' },
+};
+
+export function formatTxCategory(category: string, lang: Lang, isRefundClawback = false): string {
+  if (isRefundClawback) return lang === 'hi' ? 'रिफंड कटौती' : 'Refund Clawback';
+  const entry = TX_CATEGORY_LABELS[category];
+  if (entry) return lang === 'hi' ? entry.hi : entry.en;
+  return translateAdminToken(category, lang);
 }
 
 export const CONFIRM_COPY: Record<
