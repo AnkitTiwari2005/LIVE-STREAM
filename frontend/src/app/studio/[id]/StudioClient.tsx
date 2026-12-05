@@ -39,6 +39,8 @@ import {
   Radio,
   StopCircle,
   Share2,
+  Copy,
+  ExternalLink,
   Users,
   AlertCircle,
   Check,
@@ -51,6 +53,11 @@ import {
   Hand,
   X,
 } from 'lucide-react';
+import {
+  getPublicStreamUrl,
+  buildPublicWhatsAppShareUrl,
+  copyTextWithFallback,
+} from '@/lib/stream-share';
 import { KickViewerModal } from '@/components/KickViewerModal';
 import {
   ParticipantTile,
@@ -129,15 +136,35 @@ export default function StudioClient() {
   const [guestBusy, setGuestBusy] = useState<string | null>(null);
   const viewersPopoverRef = useRef<HTMLDivElement>(null);
 
+  // Public stream share popover
+  const [showSharePanel, setShowSharePanel] = useState(false);
+  const [copiedPublicLink, setCopiedPublicLink] = useState(false);
+  const [canNativeShare, setCanNativeShare] = useState(false);
+  const sharePopoverRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
-    if (!showViewersPanel) return;
+    setCanNativeShare(typeof navigator !== 'undefined' && typeof (navigator as any).share === 'function');
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showViewersPanel && !showSharePanel) return;
     const onMouseDown = (e: MouseEvent) => {
       if (viewersPopoverRef.current && !viewersPopoverRef.current.contains(e.target as Node)) {
         setShowViewersPanel(false);
       }
+      if (sharePopoverRef.current && !sharePopoverRef.current.contains(e.target as Node)) {
+        setShowSharePanel(false);
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowViewersPanel(false);
+      if (e.key === 'Escape') {
+        setShowViewersPanel(false);
+        setShowSharePanel(false);
+      }
     };
     document.addEventListener('mousedown', onMouseDown);
     window.addEventListener('keydown', onKeyDown);
@@ -145,7 +172,7 @@ export default function StudioClient() {
       document.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [showViewersPanel]);
+  }, [showViewersPanel, showSharePanel]);
 
   // Ensure streamId updates if URL changes
   useEffect(() => {
@@ -736,6 +763,7 @@ export default function StudioClient() {
                 data-testid="toggle-viewers-btn"
                 onClick={() => {
                   const next = !showViewersPanel;
+                  if (next) setShowSharePanel(false);
                   setShowViewersPanel(next);
                   if (next) {
                     refreshViewers();
@@ -921,6 +949,158 @@ export default function StudioClient() {
               })()}
             </div>
           )}
+
+          {stream && stream.visibility !== 'PRIVATE' && streamId && streamId !== 'demo' && stream.status !== 'ENDED' && (() => {
+            const publicStreamUrl = getPublicStreamUrl(streamId);
+            const streamTitle = stream?.title || L('Sacred Live Darshan', 'पवित्र लाइव दर्शन');
+            const whatsAppUrl = buildPublicWhatsAppShareUrl(streamTitle, publicStreamUrl, lang, isLive);
+
+            const handleCopyPublicLink = async () => {
+              const copied = await copyTextWithFallback(publicStreamUrl);
+              if (copied) {
+                setCopiedPublicLink(true);
+                if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+                copyTimerRef.current = setTimeout(() => setCopiedPublicLink(false), 2000);
+                toast.success(L('Public darshan link copied!', 'सार्वजनिक दर्शन लिंक कॉपी हो गया!'));
+              } else {
+                toast.error(L('Copy failed. Please copy the link manually.', 'कॉपी नहीं हो सका। कृपया लिंक मैन्युअल रूप से कॉपी करें।'));
+              }
+            };
+
+            const handleNativeShare = async () => {
+              try {
+                await (navigator as any).share({
+                  title: streamTitle,
+                  text: L(
+                    `Join live Vedic darshan on Param Darshan: ${streamTitle}`,
+                    `परम दर्शन पर लाइव वैदिक दर्शन से जुड़ें: ${streamTitle}`,
+                  ),
+                  url: publicStreamUrl,
+                });
+              } catch {
+                // User cancelled native share sheet
+              }
+            };
+
+            return (
+              <div className="sm:relative" ref={sharePopoverRef}>
+                <button
+                  type="button"
+                  aria-expanded={showSharePanel}
+                  data-testid="public-share-btn"
+                  onClick={() => {
+                    const next = !showSharePanel;
+                    if (next) setShowViewersPanel(false);
+                    setShowSharePanel(next);
+                  }}
+                  className={`flex items-center gap-1.5 text-xs font-semibold py-2 px-3.5 rounded-xl transition-colors shadow-sm ${
+                    showSharePanel
+                      ? 'bg-emerald-700 hover:bg-emerald-600 text-white ring-2 ring-emerald-500/40'
+                      : 'bg-green-700 hover:bg-green-600 text-white'
+                  }`}
+                >
+                  <Share2 className="w-4 h-4" /> {L('Share Link', 'लिंक साझा करें')}
+                </button>
+
+                {showSharePanel && (
+                  <div
+                    data-testid="public-share-panel"
+                    className="absolute left-3 right-3 sm:left-auto sm:right-0 top-full mt-2 sm:w-96 z-40 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-gold/30 p-3.5 shadow-2xl space-y-3 text-stone-900 dark:text-white"
+                  >
+                    <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Share2 className="w-3.5 h-3.5 text-green-700 dark:text-emerald-400 shrink-0" />
+                        <h3 className="text-xs font-bold text-stone-900 dark:text-white truncate">
+                          {L('Share Live Darshan', 'लाइव दर्शन साझा करें')}
+                        </h3>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                            isLive
+                              ? 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                          }`}
+                        >
+                          {isLive ? L('Live', 'लाइव') : L('Preview', 'पूर्वावलोकन')}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowSharePanel(false)}
+                        aria-label={L('Close share panel', 'साझाकरण पैनल बंद करें')}
+                        className="p-0.5 rounded-md text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-stone-800 transition"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <p className="text-[11px] text-stone-600 dark:text-stone-300 leading-relaxed">
+                      {isLive
+                        ? L('Send on WhatsApp or copy this direct link so devotees can join your live broadcast right away.', 'इस सीधे लिंक को WhatsApp पर भेजें या कॉपी करें ताकि भक्त तुरंत आपके लाइव प्रसारण से जुड़ सकें।')
+                        : L('Share this direct link now to invite devotees before you go live.', 'लाइव शुरू करने से पहले भक्तों को आमंत्रित करने के लिए यह सीधा लिंक साझा करें।')}
+                    </p>
+
+                    <div className="flex items-center gap-2 bg-stone-50 dark:bg-stone-950 border border-stone-200 dark:border-stone-800 rounded-xl px-2.5 py-2">
+                      <span
+                        data-testid="public-share-url"
+                        className="text-[11px] font-mono text-stone-800 dark:text-stone-200 truncate flex-1 select-all"
+                        title={publicStreamUrl}
+                      >
+                        {publicStreamUrl}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleCopyPublicLink}
+                        aria-label={L('Copy darshan link', 'दर्शन लिंक कॉपी करें')}
+                        className="p-1.5 rounded-lg bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition shrink-0"
+                      >
+                        {copiedPublicLink ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={whatsAppUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid="public-whatsapp-share-link"
+                        className="flex-1 flex items-center justify-center gap-1.5 bg-green-700 hover:bg-green-600 text-white text-xs font-semibold py-2 px-3 rounded-xl transition-colors shadow-sm"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" /> {L('Share to WhatsApp', 'WhatsApp पर साझा करें')}
+                      </a>
+                      <button
+                        type="button"
+                        data-testid="public-copy-link-btn"
+                        onClick={handleCopyPublicLink}
+                        className="flex items-center justify-center gap-1.5 bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 border border-stone-300 dark:border-stone-700 text-xs font-semibold py-2 px-3 rounded-xl transition-colors shrink-0"
+                      >
+                        {copiedPublicLink ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        {copiedPublicLink ? L('Copied', 'कॉपी हुआ') : L('Copy Link', 'लिंक कॉपी करें')}
+                      </button>
+                      {canNativeShare && (
+                        <button
+                          type="button"
+                          onClick={handleNativeShare}
+                          title={L('Share via device', 'डिवाइस से साझा करें')}
+                          aria-label={L('Share via device', 'डिवाइस से साझा करें')}
+                          className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 border border-stone-300 dark:border-stone-700 transition-colors shrink-0"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {stream?.visibility === 'PRIVATE' && privateLinkData && (
             <button

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Share2, Copy, Check, Lock, ExternalLink, X } from 'lucide-react';
 import { useLang } from '@/lib/i18n/context';
+import { copyTextWithFallback } from '@/lib/stream-share';
 
 interface WhatsAppShareModalProps {
   isOpen: boolean;
@@ -31,8 +32,9 @@ export function WhatsAppShareModal({
     : `🙏 Namaste! You are invited to attend our private live Pooja session:\n*${streamTitle}*\n\n🔗 Join Link: ${joinUrl}\n\nPlease join on time. Har Har Mahadev!`;
   const whatsAppPart1Url = `https://api.whatsapp.com/send?text=${encodeURIComponent(part1Message)}`;
 
-  const copyToClipboard = (text: string, type: 'link' | 'pass') => {
-    navigator.clipboard.writeText(text);
+  const copyToClipboard = async (text: string, type: 'link' | 'pass') => {
+    const ok = await copyTextWithFallback(text);
+    if (!ok) return;
     if (type === 'link') {
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2000);
