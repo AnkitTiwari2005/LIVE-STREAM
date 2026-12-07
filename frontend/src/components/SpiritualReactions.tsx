@@ -162,11 +162,11 @@ export function DevotionalEmojiBar({
   };
 
   return (
-    <div className="flex items-center justify-between gap-1 sm:gap-2 bg-white dark:bg-obsidian-deep/80 border border-stone-200 dark:border-gold/20 rounded-2xl px-3 py-2 shadow-sm dark:shadow-lg backdrop-blur-md">
+    <div className="flex items-center justify-between gap-1 sm:gap-2 bg-white dark:bg-obsidian-deep/80 border border-stone-200 dark:border-gold/20 rounded-2xl px-2 sm:px-3 py-1.5 sm:py-2 shadow-sm dark:shadow-lg backdrop-blur-md overflow-hidden">
       <span className="hidden sm:inline text-[10px] font-bold uppercase tracking-wider text-stone-700 dark:text-gold-soft mr-1">
         {lang === 'hi' ? 'भाव अर्पण:' : 'Bhav Arpan:'}
       </span>
-      <div className="flex items-center justify-between flex-1 gap-1">
+      <div className="flex items-center justify-between flex-1 min-w-0 gap-0.5 sm:gap-1">
         {SACRED_EMOJIS.map(({ emoji, name, nameHi }) => {
           const label = lang === 'hi' ? nameHi : name;
           return (
@@ -174,7 +174,7 @@ export function DevotionalEmojiBar({
             key={emoji}
             type="button"
             onClick={() => sendReaction(emoji)}
-            className="flex-1 flex items-center justify-center text-xl sm:text-2xl p-1.5 rounded-xl hover:bg-amber-500/10 dark:hover:bg-gold/15 active:scale-130 transition transform hover:scale-115"
+            className="flex-1 min-w-0 flex items-center justify-center text-lg sm:text-2xl p-1 sm:p-1.5 rounded-xl hover:bg-amber-500/10 dark:hover:bg-gold/15 active:scale-130 transition transform hover:scale-115"
             title={label}
             aria-label={label}
           >

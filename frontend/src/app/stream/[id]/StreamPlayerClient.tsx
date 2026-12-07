@@ -699,10 +699,10 @@ export default function StreamPlayerClient() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Main Video Viewport (Col span 2) */}
           <div className="lg:col-span-2 flex flex-col gap-4">
-            <div ref={playerRef} data-fs-disabled={canVideoFullscreen ? undefined : 'true'} className="player-container video-overlay relative w-full aspect-video bg-black rounded-3xl overflow-hidden shadow-2xl border border-gold/20 flex items-center justify-center">
+            <div ref={playerRef} data-fs-disabled={canVideoFullscreen ? undefined : 'true'} className={`player-container video-overlay relative w-full ${isScheduled || isZeroBalance || loginRequired ? 'min-h-[360px] sm:aspect-video sm:min-h-[420px]' : 'aspect-video'} bg-black rounded-3xl overflow-hidden shadow-2xl border border-gold/20 flex items-center justify-center`}>
               {/* Scheduled Stream Announcement Overlay */}
               {isScheduled ? (
-                <div className="video-overlay absolute inset-0 z-40 bg-gradient-to-br from-black/90 via-black/85 to-[#241a12]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center text-white">
+                <div className="video-overlay relative sm:absolute sm:inset-0 w-full h-full z-40 bg-gradient-to-br from-black/90 via-black/85 to-[#241a12]/95 backdrop-blur-md flex flex-col items-center justify-center p-5 sm:p-6 text-center text-white">
                   <div className="p-4 bg-amber-500/15 border border-amber-400/40 rounded-3xl text-amber-300 mb-4 shadow-xl">
                     <Calendar className="w-10 h-10" />
                   </div>
@@ -766,7 +766,7 @@ export default function StreamPlayerClient() {
                   </div>
                 </div>
               ) : isZeroBalance ? (
-                <div className="video-overlay absolute inset-0 z-40 bg-black/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center text-white">
+                <div className="video-overlay relative sm:absolute sm:inset-0 w-full h-full z-40 bg-black/95 backdrop-blur-md flex flex-col items-center justify-center p-5 sm:p-6 text-center text-white">
                   <OmIcon size={52} className="mb-3 text-amber-400" />
                   <h3 className="font-serif text-2xl font-bold !text-white mb-1">{L('Auspicious Darshan Paused', 'पवित्र दर्शन विराम पर है')}</h3>
                   <p className="!text-stone-300 text-xs sm:text-sm max-w-sm mb-6 leading-relaxed">
@@ -789,7 +789,7 @@ export default function StreamPlayerClient() {
                   </div>
                 </div>
               ) : loginRequired ? (
-                <div className="video-overlay absolute inset-0 z-40 bg-gradient-to-b from-black/90 via-black/85 to-black/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center text-white">
+                <div className="video-overlay relative sm:absolute sm:inset-0 w-full h-full z-40 bg-gradient-to-b from-black/90 via-black/85 to-black/95 backdrop-blur-md flex flex-col items-center justify-center p-5 sm:p-6 text-center text-white">
                   <div className="relative mb-3">
                     <div className="w-14 h-14 rounded-full bg-gradient-to-tr from-amber-600/30 via-gold/20 to-orange-500/30 flex items-center justify-center border border-gold/40 shadow-[0_0_30px_rgba(245,158,11,0.35)] animate-pulse">
                       <DiyaIcon size={32} />
