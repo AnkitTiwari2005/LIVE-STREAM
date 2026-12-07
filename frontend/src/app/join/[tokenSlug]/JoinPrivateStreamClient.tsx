@@ -23,6 +23,7 @@ import {
   isStreamerParticipant,
   trackFor,
 } from '@/components/video/MediaPieces';
+import { usePlayerViewport } from '@/components/video/usePlayerViewport';
 import { io, Socket } from 'socket.io-client';
 import { ChatWidget } from '@/components/ChatWidget';
 import { DevotionalEmojiBar, FloatingReactionsOverlay } from '@/components/SpiritualReactions';
@@ -44,6 +45,10 @@ import {
   Volume2,
   Eye,
   SwitchCamera,
+  Expand,
+  Shrink,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { KickedScreen } from '@/components/KickedScreen';
 import {
@@ -57,6 +62,7 @@ import { useLang } from '@/lib/i18n/context';
 import { formatCoins } from '@/lib/i18n/format';
 
 export default function JoinPrivateStreamClient() {
+  const { playerRef, videoFit, toggleFit, isFullscreen, toggleFullscreen } = usePlayerViewport();
   const toast = useToast();
   const { lang } = useLang();
   const L = (en: string, hi: string) => (lang === 'hi' ? hi : en);
@@ -280,7 +286,7 @@ export default function JoinPrivateStreamClient() {
           {/* Main Video Viewport (Col span 2) */}
           <div className="lg:col-span-2 flex flex-col gap-4">
             {/* Video container — no absolute controls inside, keeps full viewable area */}
-            <div className="player-container video-overlay relative w-full aspect-video bg-black rounded-3xl overflow-hidden shadow-2xl border border-stone-800 flex items-center justify-center">
+            <div ref={playerRef} className="player-container video-overlay relative w-full aspect-video bg-black rounded-3xl overflow-hidden shadow-2xl border border-stone-800 flex items-center justify-center">
               <LiveKitRoom
                 serverUrl={serverUrl}
                 token={token}
@@ -303,6 +309,10 @@ export default function JoinPrivateStreamClient() {
                   streamId={streamId}
                   streamerName={metadata?.streamerName}
                   selfName={guestName}
+                  videoFit={videoFit}
+                  onToggleFit={toggleFit}
+                  isFullscreen={isFullscreen}
+                  onToggleFullscreen={toggleFullscreen}
                 />
               </LiveKitRoom>
 
@@ -540,6 +550,10 @@ function PrivateTwoWayConsultationRenderer({
   streamerId,
   streamerName,
   selfName,
+  videoFit,
+  onToggleFit,
+  isFullscreen,
+  onToggleFullscreen,
 }: {
   onLeave: () => void;
   socket: Socket | null;
@@ -547,6 +561,10 @@ function PrivateTwoWayConsultationRenderer({
   streamerId?: string;
   streamerName?: string;
   selfName?: string;
+  videoFit: 'contain' | 'cover';
+  onToggleFit: () => void;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
 }) {
   const toast = useToast();
   const { lang } = useLang();
@@ -680,7 +698,7 @@ function PrivateTwoWayConsultationRenderer({
           micMuted={micMutedOf(pandit.identity)}
           label={nameOf(pandit, streamerName || L('Pandit', 'पंडित जी'))}
           badge={L('Pandit', 'पंडित जी')}
-          fit="contain"
+          fit={videoFit}
           className="!rounded-none !border-0 w-full h-full"
         />
       ) : (
@@ -775,6 +793,28 @@ function PrivateTwoWayConsultationRenderer({
         )}
 
         <div className="flex-1" />
+
+        <button
+          onClick={onToggleFit}
+          aria-pressed={videoFit === 'cover'}
+          aria-label={videoFit === 'contain' ? L('Fill screen (zoom to fill)', 'स्क्रीन भरें (ज़ूम)') : L('Fit to screen (show full frame)', 'स्क्रीन में फिट करें (पूरा फ्रेम)')}
+          title={videoFit === 'contain' ? L('Fill screen (zoom to fill)', 'स्क्रीन भरें (ज़ूम)') : L('Fit to screen (show full frame)', 'स्क्रीन में फिट करें (पूरा फ्रेम)')}
+          data-testid="video-fit-toggle"
+          className="w-9 h-9 rounded-full flex items-center justify-center bg-stone-800/90 hover:bg-stone-700 text-stone-200 shadow-lg"
+        >
+          {videoFit === 'contain' ? <Expand className="w-4 h-4" /> : <Shrink className="w-4 h-4" />}
+        </button>
+
+        <button
+          onClick={onToggleFullscreen}
+          aria-pressed={isFullscreen}
+          aria-label={isFullscreen ? L('Exit fullscreen', 'फ़ुलस्क्रीन बंद करें') : L('Fullscreen', 'फ़ुलस्क्रीन')}
+          title={isFullscreen ? L('Exit fullscreen', 'फ़ुलस्क्रीन बंद करें') : L('Fullscreen', 'फ़ुलस्क्रीन')}
+          data-testid="video-fullscreen-toggle"
+          className="w-9 h-9 rounded-full flex items-center justify-center bg-stone-800/90 hover:bg-stone-700 text-stone-200 shadow-lg"
+        >
+          {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+        </button>
 
         <button
           onClick={onLeave}

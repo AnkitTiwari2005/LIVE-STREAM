@@ -502,7 +502,10 @@ export class StreamsService {
   async getStreamerMine(streamerId: string) {
     return this.prisma.stream.findMany({
       where: { streamerId },
-      include: { category: true },
+      include: {
+        category: true,
+        streamer: { select: { name: true } },
+      },
       orderBy: { createdAt: 'desc' },
     });
   }

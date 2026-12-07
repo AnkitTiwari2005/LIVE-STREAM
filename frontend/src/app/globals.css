@@ -175,3 +175,25 @@ html[lang="hi"] em,
 html[lang="hi"] .italic {
   font-style: normal;
 }
+
+/* Player fullscreen (native element fullscreen + iOS/webview "pseudo" fullscreen fallback). */
+.player-container:fullscreen,
+.player-container:-webkit-full-screen,
+.player-container.pd-pseudo-fullscreen {
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  max-height: none !important;
+  aspect-ratio: auto !important;
+  border-radius: 0 !important;
+  border: none !important;
+  background-color: #000 !important;
+}
+.player-container.pd-pseudo-fullscreen {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 9999 !important;
+}
+body.pd-fullscreen-lock {
+  overflow: hidden !important;
+}

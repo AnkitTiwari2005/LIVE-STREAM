@@ -35,6 +35,7 @@ import {
 } from '@/data/poojaCatalog';
 import { formatInrFromCoins } from '@/lib/economy';
 import { useLang } from '@/lib/i18n/context';
+import { StreamSharePopover } from '@/components/StreamSharePopover';
 import {
   formatCoins,
   formatExperienceLabel,
@@ -71,6 +72,8 @@ interface PanditData {
     timeHi?: string;
     scheduledAt?: string;
     isLive?: boolean;
+    /** true only for real streams from the API (curated placeholders have no stream page to share). */
+    fromApi?: boolean;
   }>;
 }
 
@@ -533,6 +536,7 @@ export default function PanditProfileClient() {
             time: s.scheduledAt ? undefined : 'Live Broadcast',
             timeHi: s.scheduledAt ? undefined : 'सीधा प्रसारण',
             isLive: s.status === 'LIVE',
+            fromApi: true,
           }));
 
           const combinedUpcoming = apiStreams.length > 0 ? apiStreams : (curated?.upcoming || []);
@@ -856,6 +860,16 @@ export default function PanditProfileClient() {
                     >
                       <span>{L('Join Live Darshan', 'लाइव दर्शन में जुड़ें')}</span>
                     </Link>
+                    {u.fromApi && (
+                      <StreamSharePopover
+                        className="mt-3"
+                        streamId={u.id}
+                        title={uTitle}
+                        panditName={pandit.name}
+                        scheduledAt={u.scheduledAt}
+                        isLive={!!u.isLive}
+                      />
+                    )}
                   </div>
                 </div>
                 );

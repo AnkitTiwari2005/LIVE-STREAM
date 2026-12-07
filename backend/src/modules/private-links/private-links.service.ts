@@ -31,6 +31,37 @@ function getFrontendOrigin(): string {
   return 'http://localhost:3000';
 }
 
+function formatPrivateScheduleIst(scheduledAt: Date | null | undefined): { date: string; time: string } | null {
+  if (!scheduledAt || Number.isNaN(scheduledAt.getTime())) return null;
+  try {
+    const hm: Record<string, string> = {};
+    for (const p of new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(scheduledAt)) {
+      if (p.type !== 'literal') hm[p.type] = p.value;
+    }
+    const h24 = Number(hm.hour) % 24;
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    const dp: Record<string, string> = {};
+    for (const p of new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).formatToParts(scheduledAt)) {
+      if (p.type !== 'literal') dp[p.type] = p.value;
+    }
+    return {
+      date: `${dp.weekday}, ${dp.day} ${dp.month} ${dp.year}`,
+      time: `${h12}:${hm.minute} ${h24 >= 12 ? 'PM' : 'AM'} IST`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function buildPrivateWhatsAppPart1(stream: { title: string; scheduledAt?: Date | null; streamer?: { name?: string | null } | null }, joinUrl: string): string {
+  const pandit = (stream.streamer?.name || '').replace(/\s+/g, ' ').trim();
+  const when = formatPrivateScheduleIst(stream.scheduledAt);
+  if (!pandit && !when) {
+    return `🙏 Namaste! You are invited to attend our private live Pooja session on Param Darshan:\n*${stream.title}*\n\n🔗 Join Link: ${joinUrl}\n\nPlease join on time. Har Har Mahadev!`;
+  }
+  return `🙏 Namaste! You are invited to attend our private Sacred Pooja on Param Darshan:\n\n🪔 Pooja: ${stream.title}\n${pandit ? `🙏 Pandit Ji: ${pandit}\n` : ''}${when ? `📅 Date: ${when.date}\n⏰ Timings: ${when.time}\n` : ''}\n🔗 Join Link: ${joinUrl}\n\nPlease join on time. Har Har Mahadev!`;
+}
+
 @Injectable()
 export class PrivateLinksService {
   private readonly logger = new Logger(PrivateLinksService.name);
@@ -46,6 +77,7 @@ export class PrivateLinksService {
   async createLink(streamerId: string, dto: CreatePrivateLinkDto) {
     const stream = await this.prisma.stream.findUnique({
       where: { id: dto.streamId },
+      include: { streamer: { select: { name: true } } },
     });
 
     if (!stream) throw new NotFoundException('Stream not found');
@@ -67,7 +99,7 @@ export class PrivateLinksService {
         const rawTokenSlug = CryptoUtil.decryptAesGcm(existingLink.tokenEncrypted);
         const origin = getFrontendOrigin();
         const joinUrl = `${origin}/join/${rawTokenSlug}`;
-        const whatsAppPart1 = `🙏 Namaste! You are invited to attend our private live Pooja session on Param Darshan:\n*${stream.title}*\n\n🔗 Join Link: ${joinUrl}\n\nPlease join on time. Har Har Mahadev!`;
+        const whatsAppPart1 = buildPrivateWhatsAppPart1(stream, joinUrl);
         return {
           linkId: existingLink.id,
           joinUrl,
@@ -114,7 +146,7 @@ export class PrivateLinksService {
     const joinUrl = `${origin}/join/${rawTokenSlug}`;
 
     // Generate 2-part WhatsApp share text (FR-P9)
-    const whatsAppPart1 = `🙏 Namaste! You are invited to attend our private live Pooja session on Param Darshan:\n*${stream.title}*\n\n🔗 Join Link: ${joinUrl}\n\nPlease join on time. Har Har Mahadev!`;
+    const whatsAppPart1 = buildPrivateWhatsAppPart1(stream, joinUrl);
     const whatsAppPart2 = dto.password
       ? `🔑 Private Session Access Password: *${dto.password}*\n(Please do not forward this password to unauthorized guests)`
       : null;

@@ -26,6 +26,8 @@ import {
   isStreamerParticipant,
   friendlyMediaError,
 } from '@/components/video/MediaPieces';
+import { usePlayerViewport, type VideoFit } from '@/components/video/usePlayerViewport';
+import { VideoViewportControls } from '@/components/video/VideoViewportControls';
 import { io, Socket } from 'socket.io-client';
 import { ChatWidget } from '@/components/ChatWidget';
 import { FloatingReactionsOverlay, DevotionalEmojiBar } from '@/components/SpiritualReactions';
@@ -55,9 +57,16 @@ import {
   formatLocaleDateTime,
   translateCategoryLabel,
 } from '@/lib/i18n/format';
+import {
+  buildPublicShareText,
+  buildPublicWhatsAppShareUrl,
+  copyTextWithFallback,
+  getPublicStreamUrl,
+} from '@/lib/stream-share';
 
 export default function StreamPlayerClient() {
   const toast = useToast();
+  const { playerRef, videoFit, toggleFit, isFullscreen, toggleFullscreen, exitFullscreen } = usePlayerViewport();
   const { lang } = useLang();
   const L = (en: string, hi: string) => (lang === 'hi' ? hi : en);
   const { id: paramId } = useParams() as { id: string };
@@ -460,16 +469,31 @@ export default function StreamPlayerClient() {
     };
   }, [sessionToken, id, isZeroBalance]);
 
-  const handleShare = () => {
+  const handleShare = async () => {
+    const shareUrl = id && id !== 'demo' ? getPublicStreamUrl(id) : window.location.href;
+    const shareTitle = stream?.title || L('Param Darshan Live Stream', 'परम दर्शन लाइव प्रसारण');
+    const isLiveNow = stream?.status === 'LIVE' && !isScheduled;
+    const shareText = buildPublicShareText(shareTitle, shareUrl, lang, isLiveNow, {
+      panditName: stream?.streamer?.name,
+      scheduledAt: stream?.scheduledAt,
+    });
     if (navigator.share) {
-      navigator.share({
-        title: stream?.title || L('Param Darshan Live Stream', 'परम दर्शन लाइव प्रसारण'),
-        text: L(`Watch live darshan: ${stream?.title}`, `लाइव दर्शन देखें: ${stream?.title}`),
-        url: window.location.href,
-      });
-    } else {
-      navigator.clipboard.writeText(window.location.href);
+      try {
+        await navigator.share({
+          title: shareTitle,
+          text: shareText,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // Fallback cleanly if native share was cancelled or unsupported on desktop
+      }
+    }
+    const ok = await copyTextWithFallback(shareUrl);
+    if (ok) {
       toast.success(L('Sacred broadcast link copied to clipboard!', 'पवित्र प्रसारण लिंक कॉपी हो गया!'));
+    } else {
+      toast.error(L('Copy failed. Please copy the link manually.', 'कॉपी नहीं हो सका। कृपया लिंक मैन्युअल रूप से कॉपी करें।'));
     }
   };
 
@@ -523,6 +547,13 @@ export default function StreamPlayerClient() {
       fetchStreamAndToken();
     }
   };
+
+  const canVideoFullscreen = Boolean(token && serverUrl && !isScheduled && !isZeroBalance && !loginRequired && !error);
+  useEffect(() => {
+    if (!canVideoFullscreen && isFullscreen) {
+      void exitFullscreen();
+    }
+  }, [canVideoFullscreen, isFullscreen, exitFullscreen]);
 
   if (kicked) {
     return <KickedScreen reason={kicked.reason} blocked={kicked.blocked} />;
@@ -668,7 +699,7 @@ export default function StreamPlayerClient() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Main Video Viewport (Col span 2) */}
           <div className="lg:col-span-2 flex flex-col gap-4">
-            <div className="player-container video-overlay relative w-full aspect-video bg-black rounded-3xl overflow-hidden shadow-2xl border border-gold/20 flex items-center justify-center">
+            <div ref={playerRef} data-fs-disabled={canVideoFullscreen ? undefined : 'true'} className="player-container video-overlay relative w-full aspect-video bg-black rounded-3xl overflow-hidden shadow-2xl border border-gold/20 flex items-center justify-center">
               {/* Scheduled Stream Announcement Overlay */}
               {isScheduled ? (
                 <div className="video-overlay absolute inset-0 z-40 bg-gradient-to-br from-black/90 via-black/85 to-[#241a12]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center text-white">
@@ -711,6 +742,21 @@ export default function StreamPlayerClient() {
                         </>
                       )}
                     </button>
+                    <a
+                      href={buildPublicWhatsAppShareUrl(
+                        stream?.title || L('Sacred Live Darshan', 'पवित्र लाइव दर्शन'),
+                        id && id !== 'demo' ? getPublicStreamUrl(id) : (typeof window !== 'undefined' ? window.location.href : ''),
+                        lang,
+                        false,
+                        { panditName: stream?.streamer?.name, scheduledAt: stream?.scheduledAt },
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-5 py-3 bg-green-700 hover:bg-green-600 text-white text-xs font-bold rounded-full shadow-lg flex items-center justify-center gap-1.5 transition"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>{L('Share on WhatsApp', 'व्हाट्सऐप पर साझा करें')}</span>
+                    </a>
                     <button
                       onClick={handleShare}
                       className="px-5 py-3 bg-white/10 hover:bg-white/20 !text-white text-xs font-semibold rounded-full border border-white/25 transition shadow-sm backdrop-blur-sm"
@@ -831,6 +877,10 @@ export default function StreamPlayerClient() {
                     streamId={id}
                     socket={socket}
                     canAsk={!!currentUser?.id && currentUser.id !== stream?.streamerId && stream?.visibility !== 'PRIVATE'}
+                    videoFit={videoFit}
+                    onToggleFit={toggleFit}
+                    isFullscreen={isFullscreen}
+                    onToggleFullscreen={toggleFullscreen}
                   />
                   <div className="absolute top-4 left-4 z-30">
                     <StartAudio label={L('Click to Unmute Live Chanting & Aarti', 'लाइव मंत्रोच्चार एवं आरती सुनने के लिए क्लिक करें')} />
@@ -973,6 +1023,24 @@ export default function StreamPlayerClient() {
                         <DiyaIcon size={15} />
                         <span>{L('Arpan Dakshina', 'दक्षिणा अर्पण')}</span>
                       </button>
+                      {stream.visibility !== 'PRIVATE' && (
+                        <a
+                          href={buildPublicWhatsAppShareUrl(
+                            stream.title || L('Sacred Live Darshan', 'पवित्र लाइव दर्शन'),
+                            id && id !== 'demo' ? getPublicStreamUrl(id) : (typeof window !== 'undefined' ? window.location.href : ''),
+                            lang,
+                            stream.status === 'LIVE' && !isScheduled,
+                            { panditName: stream.streamer?.name, scheduledAt: stream.scheduledAt },
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 bg-green-700 hover:bg-green-600 text-white text-xs font-bold rounded-full transition-all shadow-sm"
+                          title={L('Share on WhatsApp', 'व्हाट्सऐप पर साझा करें')}
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span>{L('WhatsApp', 'व्हाट्सऐप')}</span>
+                        </a>
+                      )}
                       <button
                         onClick={handleShare}
                         className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 bg-white dark:bg-obsidian border border-stone-200 dark:border-gold/20 hover:bg-stone-50 dark:hover:bg-stone-900 text-stone-700 dark:text-stone-200 text-xs font-semibold rounded-full transition-all shadow-sm"
@@ -1174,11 +1242,19 @@ function VideoRenderer({
   streamId,
   socket,
   canAsk,
+  videoFit,
+  onToggleFit,
+  isFullscreen,
+  onToggleFullscreen,
 }: {
   streamerId?: string;
   streamId: string;
   socket: Socket | null;
   canAsk: boolean;
+  videoFit: VideoFit;
+  onToggleFit: () => void;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
 }) {
   const toast = useToast();
   const { lang } = useLang();
@@ -1273,7 +1349,7 @@ function VideoRenderer({
     <div className="relative w-full h-full">
       <ConnectionBanner />
       {panditHasVideo ? (
-        <VideoTrack trackRef={panditCam as any} className="w-full h-full object-cover" />
+        <VideoTrack trackRef={panditCam as any} className={`w-full h-full ${videoFit === 'contain' ? 'object-contain' : 'object-cover'}`} />
       ) : (
         <div className="video-overlay w-full h-full flex flex-col items-center justify-center text-stone-200 bg-stone-950">
           <DiyaIcon size={44} className="mb-2" />
@@ -1297,7 +1373,7 @@ function VideoRenderer({
 
       {/* Devotee controls: ask / turn on camera. Only registered devotees on a live public stream. */}
       {canAsk && connected && (
-        <div className="video-overlay absolute bottom-3 left-3 z-30 flex items-center gap-2 max-w-[75%] flex-wrap">
+        <div className="video-overlay absolute bottom-3 left-3 z-30 flex items-center gap-2 max-w-[calc(100%-6.5rem)] sm:max-w-[calc(100%-11rem)] flex-wrap">
           {canPublish ? (
             <>
               <button
@@ -1333,6 +1409,14 @@ function VideoRenderer({
           )}
         </div>
       )}
+
+      <VideoViewportControls
+        videoFit={videoFit}
+        onToggleFit={onToggleFit}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={onToggleFullscreen}
+        className="absolute bottom-3 right-3 z-30"
+      />
     </div>
   );
 }

@@ -26,6 +26,8 @@ import {
 import { io, Socket } from 'socket.io-client';
 import { ChatWidget } from '@/components/ChatWidget';
 import { WhatsAppShareModal } from '@/components/WhatsAppShareModal';
+import { usePlayerViewport } from '@/components/video/usePlayerViewport';
+import { VideoViewportControls } from '@/components/video/VideoViewportControls';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { apiFetch } from '@/lib/api';
 import { getClientSessionUser, hasClientSession, purgeClientSession } from '@/lib/auth-session';
@@ -56,6 +58,7 @@ import {
 import {
   getPublicStreamUrl,
   buildPublicWhatsAppShareUrl,
+  buildPublicShareText,
   copyTextWithFallback,
 } from '@/lib/stream-share';
 import { KickViewerModal } from '@/components/KickViewerModal';
@@ -109,6 +112,14 @@ export default function StudioClient() {
   const [selectedAudio, setSelectedAudio] = useState<string>('');
   const [previewTracks, setPreviewTracks] = useState<{ video?: LocalVideoTrack; audio?: LocalAudioTrack }>({});
   const previewRef = useRef<HTMLDivElement>(null);
+  const { playerRef, videoFit, toggleFit, isFullscreen, toggleFullscreen } = usePlayerViewport();
+  const videoFitRef = useRef(videoFit);
+  videoFitRef.current = videoFit;
+  // Fit/Fill also applies to the off-air camera preview element (created imperatively below).
+  useEffect(() => {
+    const el = previewRef.current?.querySelector('video');
+    if (el) el.className = `w-full h-full ${videoFit === 'contain' ? 'object-contain' : 'object-cover'}`;
+  }, [videoFit]);
 
   // Private stream WhatsApp share modal
   const [shareModalOpen, setShareModalOpen] = useState(false);
@@ -573,7 +584,7 @@ export default function StudioClient() {
         if (localVideo && previewRef.current) {
           previewRef.current.innerHTML = '';
           const videoEl = localVideo.attach();
-          videoEl.className = 'w-full h-full object-cover';
+          videoEl.className = `w-full h-full ${videoFitRef.current === 'contain' ? 'object-contain' : 'object-cover'}`;
           videoEl.muted = true;
           videoEl.autoplay = true;
           videoEl.setAttribute('playsinline', 'true');
@@ -953,7 +964,8 @@ export default function StudioClient() {
           {stream && stream.visibility !== 'PRIVATE' && streamId && streamId !== 'demo' && stream.status !== 'ENDED' && (() => {
             const publicStreamUrl = getPublicStreamUrl(streamId);
             const streamTitle = stream?.title || L('Sacred Live Darshan', 'पवित्र लाइव दर्शन');
-            const whatsAppUrl = buildPublicWhatsAppShareUrl(streamTitle, publicStreamUrl, lang, isLive);
+            const shareMeta = { panditName: (stream as any)?.streamer?.name || currentUser?.name, scheduledAt: (stream as any)?.scheduledAt };
+            const whatsAppUrl = buildPublicWhatsAppShareUrl(streamTitle, publicStreamUrl, lang, isLive, shareMeta);
 
             const handleCopyPublicLink = async () => {
               const copied = await copyTextWithFallback(publicStreamUrl);
@@ -971,10 +983,12 @@ export default function StudioClient() {
               try {
                 await (navigator as any).share({
                   title: streamTitle,
-                  text: L(
-                    `Join live Vedic darshan on Param Darshan: ${streamTitle}`,
-                    `परम दर्शन पर लाइव वैदिक दर्शन से जुड़ें: ${streamTitle}`,
-                  ),
+                  text: (!isLive && shareMeta.scheduledAt)
+                    ? buildPublicShareText(streamTitle, publicStreamUrl, lang, false, shareMeta)
+                    : L(
+                        `Join live Vedic darshan on Param Darshan: ${streamTitle}`,
+                        `परम दर्शन पर लाइव वैदिक दर्शन से जुड़ें: ${streamTitle}`,
+                      ),
                   url: publicStreamUrl,
                 });
               } catch {
@@ -1194,7 +1208,7 @@ export default function StudioClient() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Column: Video Publisher / Preview Area */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="player-container video-overlay relative z-0 aspect-video bg-black rounded-2xl overflow-hidden border border-stone-800 shadow-2xl flex items-center justify-center">
+          <div ref={playerRef} className="player-container video-overlay relative z-0 aspect-video bg-black rounded-2xl overflow-hidden border border-stone-800 shadow-2xl flex items-center justify-center">
             {!isLive ? (
               // Stage 1: Local Device Preview
               <div className="video-overlay relative w-full h-full flex items-center justify-center bg-stone-950">
@@ -1261,12 +1275,21 @@ export default function StudioClient() {
                   onMute={muteParticipant}
                   onStopGuest={stopVideoGuest}
                   onRemove={(identity, displayName) => setKickTarget({ identity, displayName })}
+                  videoFit={videoFit}
                 />
                 <div className="absolute top-4 right-4 z-30">
                   <StartAudio label={L('Unmute Remote Devotee Audio', 'भक्तों का ऑडियो अनम्यूट करें')} />
                 </div>
               </LiveKitRoom>
             )}
+
+            <VideoViewportControls
+              videoFit={videoFit}
+              onToggleFit={toggleFit}
+              isFullscreen={isFullscreen}
+              onToggleFullscreen={toggleFullscreen}
+              className="absolute bottom-3 right-3 z-30"
+            />
           </div>
 
           {/* Controls: Go Live or Device Selector */}
@@ -1452,6 +1475,8 @@ export default function StudioClient() {
           onClose={() => setShareModalOpen(false)}
           streamTitle={stream?.title || L('Private Pooja Session', 'निजी पूजा सत्र')}
           joinUrl={privateLinkData.joinUrl}
+          panditName={(stream as any)?.streamer?.name || currentUser?.name}
+          scheduledAt={(stream as any)?.scheduledAt}
         />
       )}
 
@@ -1492,11 +1517,13 @@ function PublisherTrackRenderer({
   onMute,
   onStopGuest,
   onRemove,
+  videoFit = 'contain',
 }: {
   isPrivate: boolean;
   onMute: (identity: string, source: 'camera' | 'microphone') => void;
   onStopGuest: (identity: string) => void;
   onRemove: (identity: string, displayName: string) => void;
+  videoFit?: 'contain' | 'cover';
 }) {
   const room = useRoomContext();
   useRoomTick(room);
@@ -1550,7 +1577,7 @@ function PublisherTrackRenderer({
             publication: cameraTrack,
             source: Track.Source.Camera,
           }}
-          className="w-full h-full object-contain bg-black"
+          className={`w-full h-full bg-black ${videoFit === 'contain' ? 'object-contain' : 'object-cover'}`}
         />
       ) : (
         <div className="video-overlay w-full h-full flex flex-col items-center justify-center text-stone-200 bg-stone-950">
@@ -1569,7 +1596,7 @@ function PublisherTrackRenderer({
 
       {/* Devotee tiles - private: everyone in the room; public: the video guest */}
       {shown.length > 0 && (
-        <div className="video-overlay absolute top-14 right-3 z-30 flex flex-col gap-2 max-h-[75%] overflow-y-auto">
+        <div className="video-overlay absolute top-14 right-3 z-30 flex flex-col gap-2 max-h-[calc(100%-7.5rem)] overflow-y-auto">
           {shown.slice(0, 4).map((p) => {
             const guest = isVideoGuest(p);
             const name = (p.name || '').trim() || L('Devotee', 'भक्त');

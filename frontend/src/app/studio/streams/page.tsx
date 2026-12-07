@@ -21,6 +21,7 @@ import { OmIcon, DiyaIcon, PranamIcon } from '@/components/icons/SpiritualIcons'
 import { apiFetch } from '@/lib/api';
 import { getAccountCapabilities, getClientSessionUser } from '@/lib/auth-session';
 import { Studio2FABanner } from '@/components/Studio2FABanner';
+import { StreamSharePopover } from '@/components/StreamSharePopover';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useLang } from '@/lib/i18n/context';
@@ -55,6 +56,7 @@ export default function MyStreamsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [requires2FA, setRequires2FA] = useState(false);
+  const [ownerName, setOwnerName] = useState('');
 
   // Edit Stream Modal state
   const [editStream, setEditStream] = useState<any | null>(null);
@@ -72,6 +74,7 @@ export default function MyStreamsPage() {
     setRequires2FA(false);
     try {
       const user = getClientSessionUser();
+      setOwnerName(user?.name || '');
       const { isAdmin } = getAccountCapabilities(user);
       if (isAdmin && !user?.isTwoFactorEnabled) {
         setRequires2FA(true);
@@ -302,32 +305,45 @@ export default function MyStreamsPage() {
                     )}
                   </div>
 
-                  <div className="pt-3 border-t border-gold/10 flex items-center justify-between gap-2">
-                    <Link
-                      href={`/studio/${st.id}`}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-gold/20 hover:bg-gold/30 text-gold-pale border border-gold/40 rounded-xl text-xs font-bold transition"
-                    >
-                      <Play className="w-3.5 h-3.5 text-gold" />
-                      <span>{L('Enter Studio', 'स्टूडियो में प्रवेश करें')}</span>
-                    </Link>
+                  <div className="pt-3 border-t border-gold/10 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Link
+                        href={`/studio/${st.id}`}
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-gold/20 hover:bg-gold/30 text-gold-pale border border-gold/40 rounded-xl text-xs font-bold transition"
+                      >
+                        <Play className="w-3.5 h-3.5 text-gold" />
+                        <span>{L('Enter Studio', 'स्टूडियो में प्रवेश करें')}</span>
+                      </Link>
 
-                    {st.status !== 'LIVE' && (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => openEditModal(st)}
-                          className="p-1.5 hover:bg-stone-800 text-stone-300 hover:text-white rounded-lg transition"
-                          title={L('Edit Details', 'विवरण संपादित करें')}
-                        >
-                          <Edit className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleCancelStream(st.id)}
-                          className="p-1.5 hover:bg-red-950/60 text-red-400 hover:text-red-300 rounded-lg transition"
-                          title={L('Cancel Broadcast', 'प्रसारण रद्द करें')}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
+                      {st.status !== 'LIVE' && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => openEditModal(st)}
+                            className="p-1.5 hover:bg-stone-800 text-stone-300 hover:text-white rounded-lg transition"
+                            title={L('Edit Details', 'विवरण संपादित करें')}
+                          >
+                            <Edit className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleCancelStream(st.id)}
+                            className="p-1.5 hover:bg-red-950/60 text-red-400 hover:text-red-300 rounded-lg transition"
+                            title={L('Cancel Broadcast', 'प्रसारण रद्द करें')}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {(st.status === 'SCHEDULED' || st.status === 'LIVE') && (
+                      <StreamSharePopover
+                        streamId={st.id}
+                        title={st.title}
+                        panditName={st.streamer?.name || ownerName}
+                        scheduledAt={st.scheduledAt}
+                        isLive={st.status === 'LIVE'}
+                        isPrivate={st.visibility === 'PRIVATE'}
+                      />
                     )}
                   </div>
                 </div>

@@ -18,6 +18,7 @@ import { useToast } from '@/components/Toast';
 import { useLang } from '@/lib/i18n/context';
 import { formatLocaleDateTime, translateCategoryLabel } from '@/lib/i18n/format';
 import { hasClientSession } from '@/lib/auth-session';
+import { StreamSharePopover } from '@/components/StreamSharePopover';
 
 interface StreamItem {
   id: string;
@@ -290,6 +291,14 @@ export default function SchedulePage() {
                         <span>{t('Book Sankalp', 'संकल्प बुक करें')}</span>
                       </button>
                     </div>
+
+                    <StreamSharePopover
+                      streamId={stream.id}
+                      title={stream.title}
+                      panditName={stream.streamer?.name}
+                      scheduledAt={stream.scheduledAt}
+                      isLive={stream.status === 'LIVE'}
+                    />
                   </div>
                 </div>
               </div>

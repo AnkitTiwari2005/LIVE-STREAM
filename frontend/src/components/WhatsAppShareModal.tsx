@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Share2, Copy, Check, Lock, ExternalLink, X } from 'lucide-react';
 import { useLang } from '@/lib/i18n/context';
-import { copyTextWithFallback } from '@/lib/stream-share';
+import { buildPrivateShareText, copyTextWithFallback } from '@/lib/stream-share';
 
 interface WhatsAppShareModalProps {
   isOpen: boolean;
@@ -11,6 +11,9 @@ interface WhatsAppShareModalProps {
   streamTitle: string;
   joinUrl: string;
   password?: string;
+  /** Optional: adds the Pandit Ji line and the IST date/time of a scheduled pooja to the invitation. */
+  panditName?: string | null;
+  scheduledAt?: string | null;
 }
 
 export function WhatsAppShareModal({
@@ -19,6 +22,8 @@ export function WhatsAppShareModal({
   streamTitle,
   joinUrl,
   password,
+  panditName,
+  scheduledAt,
 }: WhatsAppShareModalProps) {
   const { lang } = useLang();
   const L = (en: string, hi: string) => (lang === 'hi' ? hi : en);
@@ -27,9 +32,7 @@ export function WhatsAppShareModal({
 
   if (!isOpen) return null;
 
-  const part1Message = lang === 'hi'
-    ? `🙏 नमस्ते! आपको हमारे निजी लाइव पूजा सत्र में आमंत्रित किया गया है:\n*${streamTitle}*\n\n🔗 जुड़ने का लिंक: ${joinUrl}\n\nकृपया समय पर जुड़ें। हर हर महादेव!`
-    : `🙏 Namaste! You are invited to attend our private live Pooja session:\n*${streamTitle}*\n\n🔗 Join Link: ${joinUrl}\n\nPlease join on time. Har Har Mahadev!`;
+  const part1Message = buildPrivateShareText(streamTitle, joinUrl, lang, { panditName, scheduledAt });
   const whatsAppPart1Url = `https://api.whatsapp.com/send?text=${encodeURIComponent(part1Message)}`;
 
   const copyToClipboard = async (text: string, type: 'link' | 'pass') => {

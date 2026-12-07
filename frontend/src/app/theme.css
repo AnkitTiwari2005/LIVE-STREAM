@@ -8,6 +8,14 @@ html:not([data-theme="dark"]),
 html[data-theme="light"] {
   color-scheme: light;
   --background: 0 25% 98%;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+html:not([data-theme="dark"]),
+html[data-theme="light"] {
   --foreground: 0 9% 9%;
   --card: 0 0% 100%;
   --card-foreground: 0 9% 9%;

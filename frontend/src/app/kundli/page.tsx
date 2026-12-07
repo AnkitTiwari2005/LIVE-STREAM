@@ -21,6 +21,7 @@ import { apiFetch } from '@/lib/api';
 import { isJwtTokenExpired, hasClientSession, purgeClientSession } from '@/lib/auth-session';
 import { formatDegree, todayLocal } from './kundli-utils';
 import { useLang } from '@/lib/i18n/context';
+import { BirthPlaceSelector } from '@/components/BirthPlaceSelector';
 import {
   bandSummary,
   avakhadaKeyLabel,
@@ -114,6 +115,9 @@ interface MatchResult {
   meta: { ayanamsa?: string };
 }
 
+type PlaceMeta = { stateChosen: boolean; complete: boolean; outside: boolean; needCustom: boolean };
+const EMPTY_PLACE_META: PlaceMeta = { stateChosen: false, complete: false, outside: false, needCustom: false };
+
 const inputClass =
   'w-full px-3.5 py-2.5 bg-stone-900 border border-stone-700 rounded-xl text-sm text-white focus:outline-none focus:border-gold';
 const labelClass = 'block text-xs font-semibold text-stone-300 mb-1';
@@ -131,6 +135,7 @@ export default function KundliPage() {
   const [unknownTime, setUnknownTime] = useState(false);
   const [place, setPlace] = useState('');
   const [placeId, setPlaceId] = useState<string | null>(null);
+  const [placeMeta, setPlaceMeta] = useState<PlaceMeta>(EMPTY_PLACE_META);
   const { lang } = useLang();
   const hindi = lang === 'hi';
   const t = texts(lang);
@@ -155,6 +160,7 @@ export default function KundliPage() {
   const [placeA, setPlaceA] = useState('');
   const [placeIdA, setPlaceIdA] = useState<string | null>(null);
   const [candidatesA, setCandidatesA] = useState<Candidate[] | null>(null);
+  const [placeMetaA, setPlaceMetaA] = useState<PlaceMeta>(EMPTY_PLACE_META);
 
   const [nameB, setNameB] = useState('');
   const [dateB, setDateB] = useState('');
@@ -163,6 +169,7 @@ export default function KundliPage() {
   const [placeB, setPlaceB] = useState('');
   const [placeIdB, setPlaceIdB] = useState<string | null>(null);
   const [candidatesB, setCandidatesB] = useState<Candidate[] | null>(null);
+  const [placeMetaB, setPlaceMetaB] = useState<PlaceMeta>(EMPTY_PLACE_META);
 
   const [matchLoading, setMatchLoading] = useState(false);
   const [matchError, setMatchError] = useState<string | null>(null);
@@ -221,6 +228,18 @@ export default function KundliPage() {
     setCandidates(null);
     if (!date) return setError(L('Please enter your date of birth.', 'कृपया अपनी जन्म तिथि दर्ज करें।'));
     if (!unknownTime && !time) return setError(L('Please enter your birth time, or tick "I don\'t know my birth time".', 'कृपया अपना जन्म समय दर्ज करें, या "मुझे जन्म समय ज्ञात नहीं" चुनें।'));
+    if (!chosenPlaceId) {
+      if (!placeMeta.stateChosen) return setError(L('Please select a state for birth place.', 'कृपया जन्म राज्य चुनें।'));
+      if (!placeMeta.complete) {
+        return setError(
+          placeMeta.needCustom
+            ? placeMeta.outside
+              ? L('Please enter your place of birth.', 'कृपया अपना जन्म स्थान दर्ज करें।')
+              : L('Please enter the city, town, or village name.', 'कृपया शहर, कस्बे या गाँव का नाम दर्ज करें।')
+            : L('Please select a district or city.', 'कृपया जिला या शहर चुनें।'),
+        );
+      }
+    }
     if (!chosenPlaceId && place.trim().length < 2) return setError(L('Please enter your place of birth.', 'कृपया अपना जन्म स्थान दर्ज करें।'));
 
     const payload = buildPayload(chosenPlaceId);
@@ -265,10 +284,34 @@ export default function KundliPage() {
 
     if (!dateA) return setMatchError(L('Please enter Date of Birth for Partner 1.', 'कृपया प्रथम व्यक्ति की जन्म तिथि दर्ज करें।'));
     if (!unknownTimeA && !timeA) return setMatchError(L('Please enter Birth Time for Partner 1, or tick unknown.', 'कृपया प्रथम व्यक्ति का जन्म समय दर्ज करें, या "समय ज्ञात नहीं" चुनें।'));
+    if (!effIdA) {
+      if (!placeMetaA.stateChosen) return setMatchError(L('Please select a state for Partner 1 birth place.', 'कृपया प्रथम व्यक्ति का जन्म राज्य चुनें।'));
+      if (!placeMetaA.complete) {
+        return setMatchError(
+          placeMetaA.needCustom
+            ? placeMetaA.outside
+              ? L('Please enter Birth Place for Partner 1.', 'कृपया प्रथम व्यक्ति का जन्म स्थान दर्ज करें।')
+              : L('Please enter the city, town, or village name for Partner 1.', 'कृपया प्रथम व्यक्ति के लिए शहर, कस्बे या गाँव का नाम दर्ज करें।')
+            : L('Please select a district or city for Partner 1.', 'कृपया प्रथम व्यक्ति के लिए जिला या शहर चुनें।'),
+        );
+      }
+    }
     if (!effIdA && placeA.trim().length < 2) return setMatchError(L('Please enter Birth Place for Partner 1.', 'कृपया प्रथम व्यक्ति का जन्म स्थान दर्ज करें।'));
 
     if (!dateB) return setMatchError(L('Please enter Date of Birth for Partner 2.', 'कृपया द्वितीय व्यक्ति की जन्म तिथि दर्ज करें।'));
     if (!unknownTimeB && !timeB) return setMatchError(L('Please enter Birth Time for Partner 2, or tick unknown.', 'कृपया द्वितीय व्यक्ति का जन्म समय दर्ज करें, या "समय ज्ञात नहीं" चुनें।'));
+    if (!effIdB) {
+      if (!placeMetaB.stateChosen) return setMatchError(L('Please select a state for Partner 2 birth place.', 'कृपया द्वितीय व्यक्ति का जन्म राज्य चुनें।'));
+      if (!placeMetaB.complete) {
+        return setMatchError(
+          placeMetaB.needCustom
+            ? placeMetaB.outside
+              ? L('Please enter Birth Place for Partner 2.', 'कृपया द्वितीय व्यक्ति का जन्म स्थान दर्ज करें।')
+              : L('Please enter the city, town, or village name for Partner 2.', 'कृपया द्वितीय व्यक्ति के लिए शहर, कस्बे या गाँव का नाम दर्ज करें।')
+            : L('Please select a district or city for Partner 2.', 'कृपया द्वितीय व्यक्ति के लिए जिला या शहर चुनें।'),
+        );
+      }
+    }
     if (!effIdB && placeB.trim().length < 2) return setMatchError(L('Please enter Birth Place for Partner 2.', 'कृपया द्वितीय व्यक्ति का जन्म स्थान दर्ज करें।'));
 
     const payload = {
@@ -541,23 +584,18 @@ export default function KundliPage() {
               </div>
 
               <div>
-                <label htmlFor="kd-place" className={labelClass}>
+                <span className={labelClass}>
                   <MapPin className="inline w-3.5 h-3.5 mr-1 -mt-0.5 text-gold" />
                   {L('Place of birth', 'जन्म स्थान')} <span className="text-red-400">*</span>
-                </label>
-                <input
-                  id="kd-place"
-                  type="text"
-                  value={place}
-                  maxLength={120}
-                  onChange={(e) => {
-                    setPlace(e.target.value);
+                </span>
+                <BirthPlaceSelector
+                  idPrefix="kd-place"
+                  onChange={(q, complete, stateChosen, outside, needCustom) => {
+                    setPlace(q);
                     setPlaceId(null);
                     setCandidates(null);
+                    setPlaceMeta({ stateChosen, complete, outside, needCustom: !!needCustom });
                   }}
-                  placeholder={L('City, state (e.g. Varanasi, Uttar Pradesh)', 'शहर, राज्य (जैसे वाराणसी, उत्तर प्रदेश)')}
-                  autoComplete="off"
-                  className={inputClass}
                 />
               </div>
 
@@ -914,19 +952,16 @@ export default function KundliPage() {
                   </div>
 
                   <div>
-                    <label className={labelClass}>{L('Place of birth', 'जन्म स्थान')} <span className="text-red-400">*</span></label>
-                    <input
-                      type="text"
-                      value={placeA}
-                      maxLength={120}
-                      onChange={(e) => {
-                        setPlaceA(e.target.value);
+                    <span className={labelClass}>{L('Place of birth', 'जन्म स्थान')} <span className="text-red-400">*</span></span>
+                    <BirthPlaceSelector
+                      idPrefix="kd-place-a"
+                      ariaOwner={{ en: 'Partner 1', hi: 'व्यक्ति 1' }}
+                      onChange={(q, complete, stateChosen, outside, needCustom) => {
+                        setPlaceA(q);
                         setPlaceIdA(null);
                         setCandidatesA(null);
+                        setPlaceMetaA({ stateChosen, complete, outside, needCustom: !!needCustom });
                       }}
-                      placeholder={L('City, State (e.g. Delhi, India)', 'शहर, राज्य (उदा. दिल्ली, भारत)')}
-                      aria-label={L('Partner 1 place of birth', 'व्यक्ति 1 का जन्म स्थान')}
-                      className={inputClass}
                     />
                   </div>
 
@@ -1009,19 +1044,16 @@ export default function KundliPage() {
                   </div>
 
                   <div>
-                    <label className={labelClass}>{L('Place of birth', 'जन्म स्थान')} <span className="text-red-400">*</span></label>
-                    <input
-                      type="text"
-                      value={placeB}
-                      maxLength={120}
-                      onChange={(e) => {
-                        setPlaceB(e.target.value);
+                    <span className={labelClass}>{L('Place of birth', 'जन्म स्थान')} <span className="text-red-400">*</span></span>
+                    <BirthPlaceSelector
+                      idPrefix="kd-place-b"
+                      ariaOwner={{ en: 'Partner 2', hi: 'व्यक्ति 2' }}
+                      onChange={(q, complete, stateChosen, outside, needCustom) => {
+                        setPlaceB(q);
                         setPlaceIdB(null);
                         setCandidatesB(null);
+                        setPlaceMetaB({ stateChosen, complete, outside, needCustom: !!needCustom });
                       }}
-                      placeholder={L('City, State (e.g. Mumbai, Maharashtra)', 'शहर, राज्य (उदा. मुंबई, महाराष्ट्र)')}
-                      aria-label={L('Partner 2 place of birth', 'व्यक्ति 2 का जन्म स्थान')}
-                      className={inputClass}
                     />
                   </div>
 
