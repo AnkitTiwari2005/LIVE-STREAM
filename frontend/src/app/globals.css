@@ -194,6 +194,14 @@ html[lang="hi"] .italic {
   inset: 0 !important;
   z-index: 9999 !important;
 }
+/* LiveKit's stylesheet loads after Tailwind globals and overrides .object-contain/.object-cover via
+   .lk-participant-media-video[data-lk-orientation]; enforce Fit/Fill inside the player container. */
+.player-container video.object-contain {
+  object-fit: contain !important;
+}
+.player-container video.object-cover {
+  object-fit: cover !important;
+}
 body.pd-fullscreen-lock {
   overflow: hidden !important;
 }

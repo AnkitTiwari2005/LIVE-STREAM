@@ -28,6 +28,7 @@ import { ChatWidget } from '@/components/ChatWidget';
 import { WhatsAppShareModal } from '@/components/WhatsAppShareModal';
 import { usePlayerViewport } from '@/components/video/usePlayerViewport';
 import { VideoViewportControls } from '@/components/video/VideoViewportControls';
+import { useCameraFlip, pickNextCameraId } from '@/components/video/useCameraFlip';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { apiFetch } from '@/lib/api';
 import { getClientSessionUser, hasClientSession, purgeClientSession } from '@/lib/auth-session';
@@ -112,7 +113,9 @@ export default function StudioClient() {
   const [selectedAudio, setSelectedAudio] = useState<string>('');
   const [previewTracks, setPreviewTracks] = useState<{ video?: LocalVideoTrack; audio?: LocalAudioTrack }>({});
   const previewRef = useRef<HTMLDivElement>(null);
-  const { playerRef, videoFit, toggleFit, isFullscreen, toggleFullscreen } = usePlayerViewport();
+  // While live, the camera-flip control is owned by <PublisherTrackRenderer> (it runs inside <LiveKitRoom>).
+  const [liveFlip, setLiveFlip] = useState<{ canFlip: boolean; busy: boolean; flip: () => void }>({ canFlip: false, busy: false, flip: () => {} });
+  const { playerRef, videoFit, toggleFit, isFullscreen, toggleFullscreen, controlsVisible, fitMatters } = usePlayerViewport();
   const videoFitRef = useRef(videoFit);
   videoFitRef.current = videoFit;
   // Fit/Fill also applies to the off-air camera preview element (created imperatively below).
@@ -560,9 +563,10 @@ export default function StudioClient() {
       try {
         let tracks: any[] = [];
         try {
-          // Attempt acquire with user preferences (ideal constraints prevent OverconstrainedError)
+          // Attempt acquire with user preferences. The camera the pandit picked (or flipped to) must really be used,
+          // so it is "exact"; if that device is gone the catch below falls back to the default camera.
           tracks = await createLocalTracks({
-            video: selectedVideo ? { deviceId: { ideal: selectedVideo } } : true,
+            video: selectedVideo ? { deviceId: { exact: selectedVideo } } : true,
             audio: selectedAudio ? { deviceId: { ideal: selectedAudio } } : true,
           });
         } catch (constraintErr) {
@@ -615,6 +619,13 @@ export default function StudioClient() {
       localAudio?.stop();
     };
   }, [selectedVideo, selectedAudio, isLive]);
+
+  // Off-air preview: "Switch camera" cycles to the next camera (the effect above restarts the preview with it).
+  const flipPreviewCamera = () => {
+    const current = previewTracks.video?.mediaStreamTrack?.getSettings?.().deviceId || selectedVideo;
+    const next = pickNextCameraId(videoDevices, current);
+    if (next) setSelectedVideo(next);
+  };
 
   // Stage 2: Transition to LIVE with conflict resolution
   const handleGoLive = async (forceEndPrevious = false) => {
@@ -1257,8 +1268,8 @@ export default function StudioClient() {
                 serverUrl={serverUrl}
                 token={token!}
                 connect={true}
-                video={true}
-                audio={true}
+                video={selectedVideo ? { deviceId: selectedVideo } : true}
+                audio={selectedAudio ? { deviceId: selectedAudio } : true}
                 options={{
                   ...ROOM_OPTIONS,
                   publishDefaults: {
@@ -1276,6 +1287,7 @@ export default function StudioClient() {
                   onStopGuest={stopVideoGuest}
                   onRemove={(identity, displayName) => setKickTarget({ identity, displayName })}
                   videoFit={videoFit}
+                  onFlipChange={setLiveFlip}
                 />
                 <div className="absolute top-4 right-4 z-30">
                   <StartAudio label={L('Unmute Remote Devotee Audio', 'भक्तों का ऑडियो अनम्यूट करें')} />
@@ -1288,6 +1300,11 @@ export default function StudioClient() {
               onToggleFit={toggleFit}
               isFullscreen={isFullscreen}
               onToggleFullscreen={toggleFullscreen}
+              visible={controlsVisible}
+              showFit={fitMatters}
+              canFlipCamera={isLive ? liveFlip.canFlip : videoDevices.length > 1 && !!previewTracks.video}
+              flipBusy={isLive ? liveFlip.busy : false}
+              onFlipCamera={isLive ? liveFlip.flip : flipPreviewCamera}
               className="absolute bottom-3 right-3 z-30"
             />
           </div>
@@ -1518,12 +1535,14 @@ function PublisherTrackRenderer({
   onStopGuest,
   onRemove,
   videoFit = 'contain',
+  onFlipChange,
 }: {
   isPrivate: boolean;
   onMute: (identity: string, source: 'camera' | 'microphone') => void;
   onStopGuest: (identity: string) => void;
   onRemove: (identity: string, displayName: string) => void;
   videoFit?: 'contain' | 'cover';
+  onFlipChange?: (v: { canFlip: boolean; busy: boolean; flip: () => void }) => void;
 }) {
   const room = useRoomContext();
   useRoomTick(room);
@@ -1533,6 +1552,12 @@ function PublisherTrackRenderer({
   const toast = useToast();
   const { lang, t: L } = useLang();
   const [busy, setBusy] = useState(false);
+  const { canFlip, flipBusy, flip } = useCameraFlip((err) => toast.error(friendlyMediaError(err, lang)));
+  useEffect(() => {
+    onFlipChange?.({ canFlip, busy: flipBusy, flip });
+    return () => onFlipChange?.({ canFlip: false, busy: false, flip: () => {} });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canFlip, flipBusy, flip]);
 
   const toggleMic = async () => {
     if (!localParticipant || busy) return;

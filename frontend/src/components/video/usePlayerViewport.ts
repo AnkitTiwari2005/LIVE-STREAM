@@ -7,6 +7,22 @@ export type VideoFit = 'contain' | 'cover';
 export const VIDEO_FIT_STORAGE_KEY = 'pd_video_fit';
 export const PSEUDO_FULLSCREEN_CLASS = 'pd-pseudo-fullscreen';
 const BODY_LOCK_CLASS = 'pd-fullscreen-lock';
+/** Hover: controls hide this long after the pointer stops moving. Touch: this long after a tap. */
+export const CONTROLS_IDLE_MS = 2500;
+export const CONTROLS_TOUCH_IDLE_MS = 3500;
+/** A click arriving this soon after a touch-reveal is the "ghost click" of that same tap and must be ignored. */
+export const GHOST_CLICK_MS = 450;
+export const REVEAL_TOUCH_ATTR = 'pdRevealTouch';
+/** Fit/Fill only changes anything when the video frame and the player box have noticeably different shapes. */
+export const FIT_ASPECT_TOLERANCE = 0.03;
+
+/** True when Fit (letterbox) and Fill (crop) would look different. Pure, so it is unit-tested. */
+export function aspectsDiffer(videoW: number, videoH: number, boxW: number, boxH: number): boolean {
+  if (!(videoW > 0 && videoH > 0 && boxW > 0 && boxH > 0)) return false;
+  const v = videoW / videoH;
+  const b = boxW / boxH;
+  return Math.abs(v - b) / b > FIT_ASPECT_TOLERANCE;
+}
 
 function readStoredFit(): VideoFit {
   try {
@@ -30,6 +46,8 @@ function isEditableTarget(t: EventTarget | null): boolean {
   return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable === true;
 }
 
+const INTERACTIVE = 'button, a, input, textarea, select, [data-no-fs]';
+
 /**
  * Shared player viewport state: Fit/Fill (object-contain / object-cover, persisted) and Fullscreen on the
  * `.player-container` element (so in-player overlays stay visible). Falls back to a CSS "pseudo" fullscreen
@@ -40,6 +58,12 @@ export function usePlayerViewport() {
   const [videoFit, setVideoFit] = useState<VideoFit>('contain');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const pseudoRef = useRef(false);
+  // Controls are hidden until the pointer hovers the video (mouse) or the video is tapped (touch).
+  const [controlsVisible, setControlsVisible] = useState(false);
+  const visibleRef = useRef(false);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchDownRef = useRef<{ x: number; y: number } | null>(null);
+  const [fitMatters, setFitMatters] = useState(false);
 
   // Hydrate the stored preference after mount (keeps SSR/static export output identical).
   useEffect(() => {
@@ -164,9 +188,145 @@ export function usePlayerViewport() {
     return () => el.removeEventListener('dblclick', onDbl);
   }, [toggleFullscreen]);
 
+  // Show-on-hover / tap-to-toggle for the controls. Re-attached each render (like the dblclick effect) so it also
+  // works when the player container mounts late; timer state lives in refs so nothing is lost between renders.
+  useEffect(() => {
+    const el = playerRef.current;
+    if (!el) return;
+    const setVisible = (v: boolean) => {
+      if (visibleRef.current === v) return;
+      visibleRef.current = v;
+      setControlsVisible(v);
+    };
+    const clearTimer = () => {
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    };
+    const keepOpen = () => {
+      try {
+        const active = document.activeElement as HTMLElement | null;
+        if (active && el.contains(active) && active.matches(':focus-visible')) return true; // keyboard user is on a button
+        return !!el.querySelector('[data-viewport-controls]:hover'); // pointer is resting on the controls
+      } catch {
+        return false;
+      }
+    };
+    const scheduleHide = (ms: number) => {
+      clearTimer();
+      hideTimerRef.current = setTimeout(() => {
+        if (keepOpen()) return scheduleHide(ms);
+        setVisible(false);
+      }, ms);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      setVisible(true);
+      scheduleHide(CONTROLS_IDLE_MS);
+    };
+    const onLeave = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      clearTimer();
+      if (!keepOpen()) setVisible(false);
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      touchDownRef.current = { x: e.clientX, y: e.clientY };
+    };
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      const start = touchDownRef.current;
+      touchDownRef.current = null;
+      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 12) {
+        return; // Page scroll/swipe gesture: do not toggle player controls
+      }
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.(INTERACTIVE)) {
+        if (visibleRef.current) scheduleHide(CONTROLS_TOUCH_IDLE_MS);
+        return;
+      }
+      if (visibleRef.current) {
+        clearTimer();
+        setVisible(false);
+      } else {
+        // The browser sends a click to whatever is under the finger right after this tap; remember the reveal so
+        // the controls can swallow that click instead of pressing a button that only just became visible.
+        el.dataset[REVEAL_TOUCH_ATTR] = String(Date.now());
+        setVisible(true);
+        scheduleHide(CONTROLS_TOUCH_IDLE_MS);
+      }
+    };
+    const onFocusIn = () => {
+      setVisible(true);
+      scheduleHide(CONTROLS_IDLE_MS);
+    };
+    const onFocusOut = () => scheduleHide(CONTROLS_IDLE_MS);
+    el.addEventListener('pointerdown', onDown);
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerleave', onLeave);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('focusin', onFocusIn);
+    el.addEventListener('focusout', onFocusOut);
+    return () => {
+      el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerleave', onLeave);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('focusin', onFocusIn);
+      el.removeEventListener('focusout', onFocusOut);
+    };
+  });
+
+  // Fit/Fill is only offered when it would change what you see (video shape != player shape).
+  useEffect(() => {
+    let observedEl: HTMLElement | null = null;
+    let ro: ResizeObserver | null = null;
+
+    const measure = () => {
+      const el = playerRef.current;
+      if (!el) return;
+      if (typeof ResizeObserver !== 'undefined' && el !== observedEl) {
+        ro?.disconnect();
+        ro = new ResizeObserver(() => measure());
+        ro.observe(el);
+        observedEl = el;
+      }
+      let best: HTMLVideoElement | null = null;
+      let bestArea = 0;
+      el.querySelectorAll('video').forEach((v) => {
+        if (v.videoWidth > 0 && v.videoHeight > 0) {
+          const area = v.clientWidth * v.clientHeight;
+          if (area > bestArea) {
+            bestArea = area;
+            best = v;
+          }
+        }
+      });
+      const b = best as HTMLVideoElement | null;
+      setFitMatters(!!b && aspectsDiffer(b.videoWidth, b.videoHeight, b.clientWidth, b.clientHeight));
+    };
+    measure();
+    const id = window.setInterval(measure, 1000);
+    const el = playerRef.current;
+    el?.addEventListener('loadedmetadata', measure, true);
+    el?.addEventListener('resize', measure, true);
+    document.addEventListener('fullscreenchange', measure);
+    document.addEventListener('webkitfullscreenchange', measure);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.clearInterval(id);
+      el?.removeEventListener('loadedmetadata', measure, true);
+      el?.removeEventListener('resize', measure, true);
+      document.removeEventListener('fullscreenchange', measure);
+      document.removeEventListener('webkitfullscreenchange', measure);
+      window.removeEventListener('resize', measure);
+    };
+  }, [isFullscreen]);
+
   // Cleanup on unmount: never leave the page scroll-locked or the browser in fullscreen.
   useEffect(() => {
     return () => {
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
       document.body.classList.remove(BODY_LOCK_CLASS);
       try {
         if (nativeFullscreenElement() === playerRef.current) {
@@ -179,5 +339,5 @@ export function usePlayerViewport() {
     };
   }, []);
 
-  return { playerRef, videoFit, setFit, toggleFit, isFullscreen, toggleFullscreen, exitFullscreen };
+  return { playerRef, videoFit, setFit, toggleFit, isFullscreen, toggleFullscreen, exitFullscreen, controlsVisible, fitMatters };
 }

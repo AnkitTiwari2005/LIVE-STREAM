@@ -24,6 +24,7 @@ import {
   trackFor,
 } from '@/components/video/MediaPieces';
 import { usePlayerViewport } from '@/components/video/usePlayerViewport';
+import { VideoViewportControls } from '@/components/video/VideoViewportControls';
 import { io, Socket } from 'socket.io-client';
 import { ChatWidget } from '@/components/ChatWidget';
 import { DevotionalEmojiBar, FloatingReactionsOverlay } from '@/components/SpiritualReactions';
@@ -45,10 +46,6 @@ import {
   Volume2,
   Eye,
   SwitchCamera,
-  Expand,
-  Shrink,
-  Maximize2,
-  Minimize2,
 } from 'lucide-react';
 import { KickedScreen } from '@/components/KickedScreen';
 import {
@@ -62,7 +59,7 @@ import { useLang } from '@/lib/i18n/context';
 import { formatCoins } from '@/lib/i18n/format';
 
 export default function JoinPrivateStreamClient() {
-  const { playerRef, videoFit, toggleFit, isFullscreen, toggleFullscreen } = usePlayerViewport();
+  const { playerRef, videoFit, toggleFit, isFullscreen, toggleFullscreen, controlsVisible, fitMatters } = usePlayerViewport();
   const toast = useToast();
   const { lang } = useLang();
   const L = (en: string, hi: string) => (lang === 'hi' ? hi : en);
@@ -313,6 +310,8 @@ export default function JoinPrivateStreamClient() {
                   onToggleFit={toggleFit}
                   isFullscreen={isFullscreen}
                   onToggleFullscreen={toggleFullscreen}
+                  controlsVisible={controlsVisible}
+                  fitMatters={fitMatters}
                 />
               </LiveKitRoom>
 
@@ -554,6 +553,8 @@ function PrivateTwoWayConsultationRenderer({
   onToggleFit,
   isFullscreen,
   onToggleFullscreen,
+  controlsVisible,
+  fitMatters,
 }: {
   onLeave: () => void;
   socket: Socket | null;
@@ -565,6 +566,8 @@ function PrivateTwoWayConsultationRenderer({
   onToggleFit: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
+  controlsVisible: boolean;
+  fitMatters: boolean;
 }) {
   const toast = useToast();
   const { lang } = useLang();
@@ -742,6 +745,7 @@ function PrivateTwoWayConsultationRenderer({
       <div
         className="absolute bottom-0 left-0 right-0 z-30 flex items-center justify-center gap-2 px-3 py-2 bg-gradient-to-t from-black/80 to-transparent"
         onClick={(e) => e.stopPropagation()}
+        data-no-fs
       >
         <button
           onClick={() => toggle('mic')}
@@ -795,28 +799,6 @@ function PrivateTwoWayConsultationRenderer({
         <div className="flex-1" />
 
         <button
-          onClick={onToggleFit}
-          aria-pressed={videoFit === 'cover'}
-          aria-label={videoFit === 'contain' ? L('Fill screen (zoom to fill)', 'स्क्रीन भरें (ज़ूम)') : L('Fit to screen (show full frame)', 'स्क्रीन में फिट करें (पूरा फ्रेम)')}
-          title={videoFit === 'contain' ? L('Fill screen (zoom to fill)', 'स्क्रीन भरें (ज़ूम)') : L('Fit to screen (show full frame)', 'स्क्रीन में फिट करें (पूरा फ्रेम)')}
-          data-testid="video-fit-toggle"
-          className="w-9 h-9 rounded-full flex items-center justify-center bg-stone-800/90 hover:bg-stone-700 text-stone-200 shadow-lg"
-        >
-          {videoFit === 'contain' ? <Expand className="w-4 h-4" /> : <Shrink className="w-4 h-4" />}
-        </button>
-
-        <button
-          onClick={onToggleFullscreen}
-          aria-pressed={isFullscreen}
-          aria-label={isFullscreen ? L('Exit fullscreen', 'फ़ुलस्क्रीन बंद करें') : L('Fullscreen', 'फ़ुलस्क्रीन')}
-          title={isFullscreen ? L('Exit fullscreen', 'फ़ुलस्क्रीन बंद करें') : L('Fullscreen', 'फ़ुलस्क्रीन')}
-          data-testid="video-fullscreen-toggle"
-          className="w-9 h-9 rounded-full flex items-center justify-center bg-stone-800/90 hover:bg-stone-700 text-stone-200 shadow-lg"
-        >
-          {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-        </button>
-
-        <button
           onClick={onLeave}
           aria-label={L('Leave session', 'सत्र छोड़ें')}
           title={L('Leave session', 'सत्र छोड़ें')}
@@ -826,6 +808,17 @@ function PrivateTwoWayConsultationRenderer({
           <span className="hidden sm:inline">{L('Leave', 'छोड़ें')}</span>
         </button>
       </div>
+
+      {/* Fit/Fill + Fullscreen: only on hover / tap, above the call-control bar. */}
+      <VideoViewportControls
+        videoFit={videoFit}
+        onToggleFit={onToggleFit}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={onToggleFullscreen}
+        visible={controlsVisible}
+        showFit={fitMatters}
+        className="absolute bottom-16 right-3 z-30"
+      />
     </div>
   );
 }

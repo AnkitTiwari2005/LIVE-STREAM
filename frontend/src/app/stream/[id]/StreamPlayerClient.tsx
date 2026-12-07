@@ -28,6 +28,7 @@ import {
 } from '@/components/video/MediaPieces';
 import { usePlayerViewport, type VideoFit } from '@/components/video/usePlayerViewport';
 import { VideoViewportControls } from '@/components/video/VideoViewportControls';
+import { useCameraFlip } from '@/components/video/useCameraFlip';
 import { io, Socket } from 'socket.io-client';
 import { ChatWidget } from '@/components/ChatWidget';
 import { FloatingReactionsOverlay, DevotionalEmojiBar } from '@/components/SpiritualReactions';
@@ -66,7 +67,7 @@ import {
 
 export default function StreamPlayerClient() {
   const toast = useToast();
-  const { playerRef, videoFit, toggleFit, isFullscreen, toggleFullscreen, exitFullscreen } = usePlayerViewport();
+  const { playerRef, videoFit, toggleFit, isFullscreen, toggleFullscreen, exitFullscreen, controlsVisible, fitMatters } = usePlayerViewport();
   const { lang } = useLang();
   const L = (en: string, hi: string) => (lang === 'hi' ? hi : en);
   const { id: paramId } = useParams() as { id: string };
@@ -881,6 +882,8 @@ export default function StreamPlayerClient() {
                     onToggleFit={toggleFit}
                     isFullscreen={isFullscreen}
                     onToggleFullscreen={toggleFullscreen}
+                    controlsVisible={controlsVisible}
+                    fitMatters={fitMatters}
                   />
                   <div className="absolute top-4 left-4 z-30">
                     <StartAudio label={L('Click to Unmute Live Chanting & Aarti', 'लाइव मंत्रोच्चार एवं आरती सुनने के लिए क्लिक करें')} />
@@ -1246,6 +1249,8 @@ function VideoRenderer({
   onToggleFit,
   isFullscreen,
   onToggleFullscreen,
+  controlsVisible,
+  fitMatters,
 }: {
   streamerId?: string;
   streamId: string;
@@ -1255,6 +1260,8 @@ function VideoRenderer({
   onToggleFit: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
+  controlsVisible: boolean;
+  fitMatters: boolean;
 }) {
   const toast = useToast();
   const { lang } = useLang();
@@ -1267,6 +1274,8 @@ function VideoRenderer({
   const perms = useLocalParticipantPermissions();
   const canPublish = !!perms?.canPublish;
   const connected = useConnectionState() === ConnectionState.Connected;
+  // Video guests (devotees whose camera the pandit allowed) can switch between front/back cameras.
+  const { canFlip, flipBusy, flip } = useCameraFlip((err) => toast.error(friendlyMediaError(err, lang)));
 
   const [requested, setRequested] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1373,7 +1382,13 @@ function VideoRenderer({
 
       {/* Devotee controls: ask / turn on camera. Only registered devotees on a live public stream. */}
       {canAsk && connected && (
-        <div className="video-overlay absolute bottom-3 left-3 z-30 flex items-center gap-2 max-w-[calc(100%-6.5rem)] sm:max-w-[calc(100%-11rem)] flex-wrap">
+        <div
+          className={`video-overlay absolute bottom-3 left-3 z-30 flex items-center gap-2 ${
+            canPublish
+              ? 'max-w-[calc(100%-9rem)] sm:max-w-[calc(100%-13.5rem)]'
+              : 'max-w-[calc(100%-6.5rem)] sm:max-w-[calc(100%-11rem)]'
+          } flex-wrap`}
+        >
           {canPublish ? (
             <>
               <button
@@ -1415,6 +1430,11 @@ function VideoRenderer({
         onToggleFit={onToggleFit}
         isFullscreen={isFullscreen}
         onToggleFullscreen={onToggleFullscreen}
+        visible={controlsVisible}
+        showFit={fitMatters}
+        canFlipCamera={canFlip && canPublish}
+        flipBusy={flipBusy}
+        onFlipCamera={flip}
         className="absolute bottom-3 right-3 z-30"
       />
     </div>

@@ -12,6 +12,7 @@ const css = src('app', 'globals.css');
 const watch = src('app', 'stream', '[id]', 'StreamPlayerClient.tsx');
 const join = src('app', 'join', '[tokenSlug]', 'JoinPrivateStreamClient.tsx');
 const studio = src('app', 'studio', '[id]', 'StudioClient.tsx');
+const flipHook = src('components', 'video', 'useCameraFlip.ts');
 
 let fail = 0;
 const ok = (c, m) => {
@@ -70,14 +71,68 @@ ok(lkIdx > 0 && watch.indexOf('<VideoViewportControls') > lkIdx, 'pill is only r
 // --- private join page
 ok(/usePlayerViewport\(\)/.test(join) && /ref=\{playerRef\} className="player-container/.test(join), 'join page attaches playerRef to .player-container');
 ok(/fit=\{videoFit\}/.test(join) && !/fit="contain"/.test(join), 'join main tile uses the shared fit state (no hardcoded contain)');
-ok(/data-testid="video-fit-toggle"/.test(join) && /data-testid="video-fullscreen-toggle"/.test(join), 'join bottom bar has Fit/Fill and Fullscreen buttons');
-ok(join.indexOf('data-testid="video-fullscreen-toggle"') < join.indexOf("aria-label={L('Leave session'"), 'join buttons sit before Leave in the bottom bar');
+ok(/<VideoViewportControls/.test(join) && /absolute bottom-16 right-3 z-30/.test(join), 'join page shows the hover/tap pill above the call-control bar');
+ok(!/onClick=\{onToggleFit\}/.test(join) && !/aria-pressed=\{videoFit === 'cover'\}/.test(join), 'join bottom bar no longer carries its own always-visible Fit/Fullscreen buttons');
+ok(/data-no-fs/.test(join.slice(join.indexOf('absolute bottom-0 left-0 right-0'), join.indexOf('absolute bottom-0 left-0 right-0') + 400)), 'join call-control bar does not toggle the hover/tap controls');
+ok(/onClick=\{flipCamera\}/.test(join) && /SwitchCamera/.test(join), 'join page keeps its existing Switch camera button');
 
 // --- studio
 ok(/usePlayerViewport\(\)/.test(studio) && /ref=\{playerRef\} className="player-container/.test(studio), 'studio attaches playerRef to its .player-container');
 ok(/<VideoViewportControls/.test(studio) && /videoFit=\{videoFit\}/.test(studio), 'studio shows the pill and passes fit to the live publisher view');
 ok(/videoFitRef\.current === 'contain'/.test(studio) && /querySelector\('video'\)/.test(studio), 'studio updates the imperative preview <video> class when fit changes');
 ok(/data-testid="public-share-btn"/.test(studio), 'studio Share Link region untouched');
+
+// --- hover / tap reveal
+ok(/controlsVisible/.test(hook) && /useState\(false\)/.test(hook), 'controls start hidden');
+ok(/addEventListener\('pointermove'/.test(hook) && /addEventListener\('pointerleave'/.test(hook) && /addEventListener\('pointerup'/.test(hook), 'hover (pointermove/leave) and tap (pointerup) listeners present');
+ok(/pointerType === 'touch'/.test(hook), 'touch is handled separately from mouse');
+ok(/CONTROLS_IDLE_MS = 2500/.test(hook) && /CONTROLS_TOUCH_IDLE_MS = 3500/.test(hook), 'controls auto-hide after idle');
+ok(/focusin/.test(hook) && /:focus-visible/.test(hook) && /\[data-viewport-controls\]:hover/.test(hook), 'controls stay open for keyboard focus and while the pointer rests on them');
+ok(/REVEAL_TOUCH_ATTR/.test(hook) && /dataset\[REVEAL_TOUCH_ATTR\]/.test(hook), 'touch reveal records a timestamp for ghost-click protection');
+ok(/onClickCapture=\{swallowGhostClick\}/.test(controls) && /GHOST_CLICK_MS/.test(controls) && /stopPropagation/.test(controls), 'controls swallow the ghost click of the revealing tap');
+ok(/opacity-0 pointer-events-none/.test(controls) && /visible \? 'opacity-100'/.test(controls), 'hidden controls are invisible and not clickable');
+ok(/data-viewport-controls/.test(controls) && /data-no-fs/.test(controls), 'controls are marked so taps/double-clicks on them are ignored by the player');
+for (const [name, code] of [['watch', watch], ['studio', studio]]) {
+  ok(/visible=\{controlsVisible\}/.test(code) && /showFit=\{fitMatters\}/.test(code), name + ' passes hover/tap visibility and fitMatters to the controls');
+}
+ok(/visible=\{controlsVisible\}/.test(join) && /showFit=\{fitMatters\}/.test(join), 'join passes hover/tap visibility and fitMatters to the controls');
+
+// --- Fit/Fill relevance + flip camera: transpile and run the pure helpers
+{
+  const compile = (code, file) => { const f = path.join(tmp2, file); fs.writeFileSync(f, ts.transpileModule(code, { compilerOptions: { module: 'commonjs', target: 'es2020' } }).outputText); return f; };
+  var tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-vp2-'));
+  const Mod = require('module');
+  const orig = Mod._resolveFilename;
+  const stubs = {
+    react: { useCallback: (f) => f, useEffect: () => {}, useRef: (v) => ({ current: v }), useState: (v) => [v, () => {}] },
+    '@livekit/components-react': { useLocalParticipant: () => ({}) },
+    'livekit-client': { Track: { Source: { Camera: 'camera' } } },
+  };
+  Mod._resolveFilename = function (req, ...a) { return stubs[req] ? req : orig.call(this, req, ...a); };
+  for (const k of Object.keys(stubs)) require.cache[k] = { id: k, filename: k, loaded: true, exports: stubs[k] };
+  const vp = require(compile(hook, 'hook2.js'));
+  const cf = require(compile(flipHook, 'flip.js'));
+  Mod._resolveFilename = orig;
+  ok(vp.aspectsDiffer(1920, 1080, 1280, 720) === false, 'Fit irrelevant: 16:9 video in a 16:9 player');
+  ok(vp.aspectsDiffer(1920, 1080, 390, 844) === true, 'Fit relevant: 16:9 video in a portrait phone (fullscreen)');
+  ok(vp.aspectsDiffer(1080, 1920, 1280, 720) === true, 'Fit relevant: portrait video in a landscape player');
+  ok(vp.aspectsDiffer(1280, 720, 1278, 720) === false, 'tiny rounding differences do not count');
+  ok(vp.aspectsDiffer(0, 0, 100, 100) === false && vp.aspectsDiffer(100, 100, 0, 0) === false, 'no video or no box -> Fit hidden');
+  const cams = [{ deviceId: 'a' }, { deviceId: 'b' }, { deviceId: 'c' }];
+  ok(cf.pickNextCameraId(cams, 'a') === 'b' && cf.pickNextCameraId(cams, 'c') === 'a', 'next camera cycles and wraps');
+  ok(cf.pickNextCameraId(cams, undefined) === 'a' || cf.pickNextCameraId(cams, undefined) === 'b', 'unknown current camera still picks one');
+  ok(cf.pickNextCameraId([{ deviceId: 'a' }], 'a') === undefined && cf.pickNextCameraId([], 'a') === undefined, 'a single camera cannot be flipped');
+  try { fs.rmSync(tmp2, { recursive: true, force: true }); } catch {}
+}
+ok(/facingMode: settings\.facingMode === 'user' \? 'environment' : 'user'/.test(flipHook) && /restartTrack/.test(flipHook), 'phones flip front/back with restartTrack({facingMode})');
+ok(/deviceId: \{ exact: next \}/.test(flipHook), 'desktops with several webcams cycle by deviceId');
+ok(/n > 1/.test(flipHook) && /isCameraEnabled/.test(flipHook), 'flip is offered only when the camera is on and more than one camera exists');
+ok(/useCameraFlip\(/.test(watch) && /canFlipCamera=\{canFlip && canPublish\}/.test(watch), 'watch page: video guests can switch cameras');
+ok(/useCameraFlip\(/.test(studio) && /flipPreviewCamera/.test(studio) && /onFlipChange/.test(studio), 'studio: switch camera works off-air and live');
+ok(/\.player-container video\.object-contain[\s\S]{0,60}object-fit: contain !important/.test(css) && /\.player-container video\.object-cover[\s\S]{0,60}object-fit: cover !important/.test(css), 'globals.css beats LiveKit stylesheet cascade for object-contain/object-cover');
+ok(/video=\{selectedVideo \? \{ deviceId: selectedVideo \} : true\}/.test(studio) && /audio=\{selectedAudio \? \{ deviceId: selectedAudio \} : true\}/.test(studio), 'studio Go Live preserves selected/flipped camera and microphone');
+ok(/after\.deviceId === settings\.deviceId/.test(flipHook), 'useCameraFlip falls back to deviceId cycling if facingMode constraint leaves device unchanged');
+ok(/touchDownRef/.test(hook) && /ResizeObserver/.test(hook), 'usePlayerViewport distinguishes scroll swipes from taps and observes player resize cleanly');
 
 try { assert.strictEqual(fail, 0, `${fail} assertion(s) failed`); } catch (e) { console.error(e.message); process.exit(1); }
 console.log('OK player viewport guard');
