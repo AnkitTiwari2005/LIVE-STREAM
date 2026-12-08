@@ -83,6 +83,12 @@ ok(/bg-stone-900 border border-stone-700/.test(sel) && /grid-cols-1 sm:grid-cols
 ok(/disabled=\{!region\}/.test(sel) && /maxLength=\{120\}/.test(sel), 'district select disabled until a state is chosen; manual input capped at 120');
 ok(/data-no-translate/.test(sel), 'listed city/district options opt out of DOM auto-translation');
 ok(/needCustom/.test(sel) && /Please enter the city, town, or village name\./.test(page), 'in-state custom town prompts specifically for town/village name when left empty');
+const placeBlocks = page.split('<BirthPlaceSelector').slice(1);
+ok(
+  placeBlocks.length === 3 && placeBlocks.every((b) => /set(?:Match)?Error\(null\)/.test(b.slice(0, b.indexOf('/>')))),
+  'all 3 BirthPlaceSelector handlers clear stale validation errors on edit',
+);
+ok((page.match(/clearFormError\(\)/g) || []).length >= 3 && (page.match(/clearMatchFormError\(\)/g) || []).length >= 6, 'date, time, and unknownTime handlers clear stale validation errors on edit');
 
 try {
   fs.rmSync(tmp, { recursive: true, force: true });

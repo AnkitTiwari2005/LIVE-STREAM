@@ -212,6 +212,13 @@ export default function KundliPage() {
     }
   };
 
+  const clearFormError = () => {
+    if (!candidates) setError(null);
+  };
+  const clearMatchFormError = () => {
+    if (!candidatesA && !candidatesB) setMatchError(null);
+  };
+
   // Janam Kundli Generator
   const buildPayload = useCallback(
     (chosenPlaceId?: string | null): Payload => ({
@@ -553,7 +560,7 @@ export default function KundliPage() {
                     value={date}
                     min="1900-01-01"
                     max={todayLocal()}
-                    onChange={(e) => setDate(e.target.value)}
+                    onChange={(e) => { setDate(e.target.value); clearFormError(); }}
                     className={inputClass}
                     required
                   />
@@ -568,14 +575,14 @@ export default function KundliPage() {
                     type="time"
                     value={time}
                     disabled={unknownTime}
-                    onChange={(e) => setTime(e.target.value)}
+                    onChange={(e) => { setTime(e.target.value); clearFormError(); }}
                     className={`${inputClass} disabled:opacity-40`}
                   />
                   <label className="mt-2 flex items-center gap-2 text-[11px] text-stone-400 cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={unknownTime}
-                      onChange={(e) => setUnknownTime(e.target.checked)}
+                      onChange={(e) => { setUnknownTime(e.target.checked); clearFormError(); }}
                       className="accent-amber-500"
                     />
                     {L("I don't know my birth time", 'मुझे जन्म समय ज्ञात नहीं')}
@@ -592,6 +599,7 @@ export default function KundliPage() {
                   idPrefix="kd-place"
                   onChange={(q, complete, stateChosen, outside, needCustom) => {
                     setPlace(q);
+                    setError(null); // a stale "select a state" message must not outlive the fix
                     setPlaceId(null);
                     setCandidates(null);
                     setPlaceMeta({ stateChosen, complete, outside, needCustom: !!needCustom });
@@ -924,7 +932,7 @@ export default function KundliPage() {
                         value={dateA}
                         min="1900-01-01"
                         max={todayLocal()}
-                        onChange={(e) => setDateA(e.target.value)}
+                        onChange={(e) => { setDateA(e.target.value); clearMatchFormError(); }}
                         className={inputClass}
                         required
                       />
@@ -936,14 +944,14 @@ export default function KundliPage() {
                         aria-label={L('Partner 1 time of birth', 'व्यक्ति 1 का जन्म समय')}
                         value={timeA}
                         disabled={unknownTimeA}
-                        onChange={(e) => setTimeA(e.target.value)}
+                        onChange={(e) => { setTimeA(e.target.value); clearMatchFormError(); }}
                         className={`${inputClass} disabled:opacity-40`}
                       />
                       <label className="mt-1.5 flex items-center gap-1.5 text-[11px] text-stone-400 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={unknownTimeA}
-                          onChange={(e) => setUnknownTimeA(e.target.checked)}
+                          onChange={(e) => { setUnknownTimeA(e.target.checked); clearMatchFormError(); }}
                           className="accent-amber-500"
                         />
                         {L('Time not known', 'जन्म समय ज्ञात नहीं')}
@@ -958,6 +966,7 @@ export default function KundliPage() {
                       ariaOwner={{ en: 'Partner 1', hi: 'व्यक्ति 1' }}
                       onChange={(q, complete, stateChosen, outside, needCustom) => {
                         setPlaceA(q);
+                        setMatchError(null);
                         setPlaceIdA(null);
                         setCandidatesA(null);
                         setPlaceMetaA({ stateChosen, complete, outside, needCustom: !!needCustom });
@@ -1016,7 +1025,7 @@ export default function KundliPage() {
                         value={dateB}
                         min="1900-01-01"
                         max={todayLocal()}
-                        onChange={(e) => setDateB(e.target.value)}
+                        onChange={(e) => { setDateB(e.target.value); clearMatchFormError(); }}
                         className={inputClass}
                         required
                       />
@@ -1028,14 +1037,14 @@ export default function KundliPage() {
                         aria-label={L('Partner 2 time of birth', 'व्यक्ति 2 का जन्म समय')}
                         value={timeB}
                         disabled={unknownTimeB}
-                        onChange={(e) => setTimeB(e.target.value)}
+                        onChange={(e) => { setTimeB(e.target.value); clearMatchFormError(); }}
                         className={`${inputClass} disabled:opacity-40`}
                       />
                       <label className="mt-1.5 flex items-center gap-1.5 text-[11px] text-stone-400 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={unknownTimeB}
-                          onChange={(e) => setUnknownTimeB(e.target.checked)}
+                          onChange={(e) => { setUnknownTimeB(e.target.checked); clearMatchFormError(); }}
                           className="accent-amber-500"
                         />
                         {L('Time not known', 'जन्म समय ज्ञात नहीं')}
@@ -1050,6 +1059,7 @@ export default function KundliPage() {
                       ariaOwner={{ en: 'Partner 2', hi: 'व्यक्ति 2' }}
                       onChange={(q, complete, stateChosen, outside, needCustom) => {
                         setPlaceB(q);
+                        setMatchError(null);
                         setPlaceIdB(null);
                         setCandidatesB(null);
                         setPlaceMetaB({ stateChosen, complete, outside, needCustom: !!needCustom });

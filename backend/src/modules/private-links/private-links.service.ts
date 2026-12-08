@@ -45,7 +45,8 @@ function formatPrivateScheduleIst(scheduledAt: Date | null | undefined): { date:
       if (p.type !== 'literal') dp[p.type] = p.value;
     }
     return {
-      date: `${dp.weekday}, ${dp.day} ${dp.month} ${dp.year}`,
+      // Newer ICU data spells September "Sept" for en-GB; keep every month three letters.
+      date: `${dp.weekday}, ${dp.day} ${dp.month === 'Sept' ? 'Sep' : dp.month} ${dp.year}`,
       time: `${h12}:${hm.minute} ${h24 >= 12 ? 'PM' : 'AM'} IST`,
     };
   } catch {

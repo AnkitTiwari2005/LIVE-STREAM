@@ -56,7 +56,9 @@ export function formatScheduledDateAndTime(
       return { date: `${dp.day} ${dp.month} ${dp.year}`, time: `${period} ${h12}:${mm} बजे IST` };
     }
     const dp = istParts(d, 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-    return { date: `${dp.weekday}, ${dp.day} ${dp.month} ${dp.year}`, time: `${h12}:${mm} ${h24 >= 12 ? 'PM' : 'AM'} IST` };
+    // Newer ICU data spells September "Sept" for en-GB; keep every month three letters.
+    const month = dp.month === 'Sept' ? 'Sep' : dp.month;
+    return { date: `${dp.weekday}, ${dp.day} ${month} ${dp.year}`, time: `${h12}:${mm} ${h24 >= 12 ? 'PM' : 'AM'} IST` };
   } catch {
     return null;
   }

@@ -27,6 +27,7 @@ for (const tz of ['UTC', 'America/Los_Angeles', 'Asia/Kolkata']) {
 }
 ok(m.formatScheduledDateAndTime('2026-11-25T06:30:00Z', 'en').time === '12:00 PM IST', 'noon IST renders 12:00 PM');
 ok(m.formatScheduledDateAndTime('2026-11-25T18:30:00Z', 'en').time === '12:00 AM IST' && m.formatScheduledDateAndTime('2026-11-25T18:30:00Z', 'en').date.startsWith('Thu'), 'midnight IST renders 12:00 AM on the next IST day');
+ok(m.formatScheduledDateAndTime('2026-09-05T10:00:00Z', 'en').date === 'Sat, 5 Sep 2026', 'September is "Sep" (not "Sept") like every other month');
 ok(m.formatScheduledDateAndTime(null, 'en') === null && m.formatScheduledDateAndTime('nonsense', 'hi') === null, 'missing/invalid schedule returns null');
 
 // --- scheduled public message
@@ -66,6 +67,8 @@ ok(!/absolute/.test(pop.split('data-testid="stream-share-tray"')[0].slice(-200))
 ok(/scheduledAt=\{scheduledAt\}/.test(read('app', 'studio', '[id]', 'StudioClient.tsx')) || /scheduledAt: \(stream as any\)\?\.scheduledAt/.test(read('app', 'studio', '[id]', 'StudioClient.tsx')), 'Studio share passes scheduledAt');
 const watch = read('app', 'stream', '[id]', 'StreamPlayerClient.tsx');
 ok(/buildPublicWhatsAppShareUrl/.test(watch) && /buildPublicShareText/.test(watch), 'Stream watch/scheduled page shares scheduled details + WhatsApp link');
+const backendPrivateLinks = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'src', 'modules', 'private-links', 'private-links.service.ts'), 'utf8');
+ok(/dp\.month === 'Sept' \? 'Sep' : dp\.month/.test(backendPrivateLinks), 'backend private-links service also normalizes en-GB Sept -> Sep');
 
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
 if (fail) { console.error(`${fail} assertion(s) failed`); process.exit(1); }
