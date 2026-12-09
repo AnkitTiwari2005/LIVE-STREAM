@@ -20,6 +20,7 @@ import {
 import { VerifiedPanditBadge } from '@/components/icons/SpiritualIcons';
 import { apiFetch } from '@/lib/api';
 import { useLang } from '@/lib/i18n/context';
+import { PANDIT_SPECIALTY_HI } from '@/data/panditSpecialties';
 
 // ─── Predefined Lists ───────────────────────────────────────────────────────
 
@@ -66,28 +67,7 @@ const SPECIALTY_OPTIONS = [
   'Tarot & Prashna Jyotish',
 ];
 
-const SPECIALTY_HI: Record<string, string> = {
-  'Vedic Pooja': 'वैदिक पूजा',
-  'Kundli Matching / Astrology': 'कुंडली मिलान / ज्योतिष',
-  'Vastu Consultation': 'वास्तु परामर्श',
-  'Havan & Yagya': 'हवन व यज्ञ',
-  'Marriage Rituals': 'विवाह संस्कार',
-  'Satyanarayan Katha': 'सत्यनारायण कथा',
-  Rudrabhishek: 'रुद्राभिषेक',
-  'Navagraha Puja': 'नवग्रह पूजा',
-  'Griha Pravesh': 'गृह प्रवेश',
-  'Naming Ceremony (Naamkaran)': 'नामकरण संस्कार',
-  'Pitru Paksha Rituals': 'पितृ पक्ष अनुष्ठान',
-  'Ganesh Puja': 'गणेश पूजा',
-  'Lakshmi Puja': 'लक्ष्मी पूजा',
-  'Durga Puja': 'दुर्गा पूजा',
-  'Shiv Puja': 'शिव पूजा',
-  'Surya Puja': 'सूर्य पूजा',
-  'Planetary Remedies': 'ग्रह शांति उपाय',
-  Numerology: 'अंक ज्योतिष',
-  Palmistry: 'हस्तरेखा विज्ञान',
-  'Tarot & Prashna Jyotish': 'टैरो व प्रश्न ज्योतिष',
-};
+const SPECIALTY_HI = PANDIT_SPECIALTY_HI;
 
 // ─── Upload slot definition ──────────────────────────────────────────────────
 

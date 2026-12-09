@@ -7,7 +7,7 @@ const REMINDER_LOOKAHEAD_MS = 17 * 60_000; // Wake 17m before next reminder wind
 const STALE_SCHEDULE_SWEEP_MS = 60 * 60_000; // 1 hour
 const ACTIVITY_CHANNEL = 'shubh:db:activity';
 
-export type ActivitySignal = 'broadcast' | 'broadcast_dirty' | 'reminders' | 'streams';
+export type ActivitySignal = 'broadcast' | 'broadcast_dirty' | 'reminders' | 'streams' | 'pandits';
 
 export class DbActivityCoordinator {
   private readonly logger = new Logger(DbActivityCoordinator.name);
@@ -21,6 +21,7 @@ export class DbActivityCoordinator {
 
   private lastStaleScheduleSweepAt = 0;
   private publicStreamsVersion = 0;
+  private publicPanditsVersion = 0;
 
   private redisPub: Redis | null = null;
   private redisSub: Redis | null = null;
@@ -87,6 +88,9 @@ export class DbActivityCoordinator {
         break;
       case 'streams':
         this.publicStreamsVersion++;
+        break;
+      case 'pandits':
+        this.publicPanditsVersion++;
         break;
     }
   }
@@ -186,6 +190,16 @@ export class DbActivityCoordinator {
     return this.publicStreamsVersion;
   }
 
+  bumpPublicPanditsVersion(): number {
+    this.publicPanditsVersion++;
+    this.publishSignal('pandits');
+    return this.publicPanditsVersion;
+  }
+
+  getPublicPanditsVersion(): number {
+    return this.publicPanditsVersion;
+  }
+
   resetForTest(): void {
     this.broadcastActive = false;
     this.broadcastDirty = true;
@@ -195,6 +209,7 @@ export class DbActivityCoordinator {
     this.lastReminderSweepAt = 0;
     this.lastStaleScheduleSweepAt = 0;
     this.publicStreamsVersion = 0;
+    this.publicPanditsVersion = 0;
   }
 }
 

@@ -19,6 +19,8 @@ import {
   StreamerEarningSource,
 } from '@prisma/client';
 import { resolveUniqueStreamerSlug } from '../../common/streamer-slug.util';
+import { parsePublicPanditBio, RETIRED_PANDIT_SLUGS } from '../../common/pandit-bio.util';
+import { dbActivity } from '../../common/db-activity.coordinator';
 import {
   isOwnedKycImageKey,
   resolveKycPhotographKey,
@@ -32,9 +34,12 @@ import {
   calculateCoinEarningsBreakdown,
 } from '../../common/config/economy.constants';
 
+const PUBLIC_PANDITS_CACHE_TTL_MS = 15_000;
+
 @Injectable()
 export class StreamersService {
   private readonly logger = new Logger(StreamersService.name);
+  private publicPanditsCache: { data: any[]; expiresAt: number; version: number } | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -244,6 +249,7 @@ export class StreamersService {
         }
         throw err;
       }
+      dbActivity.bumpPublicPanditsVersion();
       return {
         message: 'Streamer application approved successfully. Verified badge awarded.',
         ...(promotedAvatar ? { avatarUrl: promotedAvatar.publicUrl } : {}),
@@ -287,7 +293,89 @@ export class StreamersService {
     }
 
     await this.prisma.$transaction(ops);
+    dbActivity.bumpPublicPanditsVersion();
     return { message: `Streamer application updated with decision: ${dto.decision}` };
+  }
+
+  async getPublicPandits() {
+    const now = Date.now();
+    const version = dbActivity.getPublicPanditsVersion();
+    if (
+      this.publicPanditsCache &&
+      now < this.publicPanditsCache.expiresAt &&
+      this.publicPanditsCache.version === version
+    ) {
+      return this.publicPanditsCache.data;
+    }
+
+    const profiles = await this.prisma.streamerProfile.findMany({
+      where: {
+        kycStatus: KycStatus.APPROVED,
+        isVerifiedBadge: true,
+        slug: { not: null },
+        user: {
+          deletedAt: null,
+          status: UserStatus.ACTIVE,
+        },
+      },
+      select: {
+        id: true,
+        userId: true,
+        slug: true,
+        bio: true,
+        languages: true,
+        specialties: true,
+        isVerifiedBadge: true,
+        hasSpecialBadge: true,
+        specialBadgeTitle: true,
+        followerCount: true,
+        createdAt: true,
+        user: {
+          select: {
+            id: true,
+            name: true,
+            avatarUrl: true,
+            createdAt: true,
+          },
+        },
+        _count: {
+          select: { followers: true },
+        },
+      },
+      orderBy: [{ createdAt: 'desc' }],
+    });
+
+    const sanitized = profiles
+      .filter((row: any) => {
+        const slug = typeof row.slug === 'string' ? row.slug.trim().toLowerCase() : '';
+        return Boolean(slug) && !RETIRED_PANDIT_SLUGS.has(slug);
+      })
+      .map((row: any) => {
+        const { cleanBio, experienceYears } = parsePublicPanditBio(row.bio);
+        return {
+          id: row.id,
+          userId: row.userId,
+          slug: row.slug,
+          name: row.user?.name || 'Verified Pandit Ji',
+          avatarUrl: row.user?.avatarUrl ?? null,
+          bio: cleanBio,
+          experienceYears,
+          languages: Array.isArray(row.languages) ? row.languages : [],
+          specialties: Array.isArray(row.specialties) ? row.specialties : [],
+          isVerifiedBadge: row.isVerifiedBadge,
+          hasSpecialBadge: Boolean(row.hasSpecialBadge),
+          specialBadgeTitle: row.specialBadgeTitle || 'आचार्य रत्न',
+          followerCount: row._count?.followers ?? row.followerCount ?? 0,
+          createdAt: row.createdAt,
+        };
+      });
+
+    this.publicPanditsCache = {
+      data: sanitized,
+      expiresAt: now + PUBLIC_PANDITS_CACHE_TTL_MS,
+      version: dbActivity.getPublicPanditsVersion(),
+    };
+    return sanitized;
   }
 
   async getPublicProfile(profileIdOrUserId: string) {
@@ -305,13 +393,19 @@ export class StreamersService {
       },
       include: {
         user: {
-          select: { id: true, name: true, avatarUrl: true, createdAt: true },
+          select: { id: true, name: true, avatarUrl: true, status: true, createdAt: true },
         },
         _count: { select: { followers: true } },
       },
     });
 
-    if (!profile) throw new NotFoundException('Verified streamer profile not found');
+    if (
+      !profile ||
+      profile.user?.status === UserStatus.BANNED ||
+      profile.user?.status === UserStatus.SUSPENDED
+    ) {
+      throw new NotFoundException('Verified streamer profile not found');
+    }
 
     // Fetch live streams and upcoming scheduled streams (FR-S3)
     const activeStreams = await this.prisma.stream.findMany({
@@ -324,6 +418,8 @@ export class StreamersService {
       orderBy: { scheduledAt: 'asc' },
     });
 
+    const { cleanBio, experienceYears } = parsePublicPanditBio(profile.bio);
+
     return {
       profile: {
         id: profile.id,
@@ -331,7 +427,8 @@ export class StreamersService {
         slug: (profile as any).slug ?? null,
         name: profile.user.name,
         avatarUrl: profile.user.avatarUrl,
-        bio: profile.bio,
+        bio: cleanBio,
+        experienceYears,
         languages: profile.languages,
         specialties: profile.specialties,
         isVerifiedBadge: profile.isVerifiedBadge,

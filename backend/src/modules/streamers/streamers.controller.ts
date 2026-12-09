@@ -54,6 +54,14 @@ export class StreamersController {
   }
 
   @Public()
+  @Get('public')
+  @Header('Cache-Control', 'public, max-age=15, stale-while-revalidate=30')
+  @ApiOperation({ summary: 'List KYC-approved public Pandit profiles with redacted bio PII' })
+  async getPublicPandits() {
+    return this.streamersService.getPublicPandits();
+  }
+
+  @Public()
   @Get('featured-avatars')
   @Header('Cache-Control', 'public, max-age=60')
   @ApiOperation({ summary: 'Public map of approved Pandit slugs to their current approved avatarUrl' })

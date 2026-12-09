@@ -28,6 +28,7 @@ function run() {
     path.normalize('app/about/AboutContent.tsx'),
     path.normalize('app/pandit/[id]/PanditProfileClient.tsx'),
     path.normalize('components/SearchPalette.tsx'),
+    path.normalize('data/curatedPandits.ts'),
     path.normalize('data/poojaCatalog.ts'),
   ]);
 
@@ -92,11 +93,14 @@ function run() {
   assert(adminPage.includes('<PanditAvatar'), 'Admin page renders PanditAvatar across Pandits & Ledger');
   console.log('PASS Admin Console photo approval queue and backfill UI verified');
 
-  // 7. HomeClient hydrates curated pandit photos from featured-avatars endpoint
+  // 7. HomeClient hydrates approved pandits and photos live from public directory endpoint
   const homeClient = readSrc('app/HomeClient.tsx');
-  assert(homeClient.includes('/streamers/featured-avatars'), 'HomeClient hydrates approved pandit photos live');
-  assert(homeClient.includes('<PanditAvatar'), 'HomeClient renders PanditAvatar on curated cards');
-  console.log('PASS HomeClient live avatar hydration verified');
+  assert(
+    homeClient.includes('/streamers/public') || homeClient.includes('/streamers/featured-avatars'),
+    'HomeClient hydrates approved pandits and photos live',
+  );
+  assert(homeClient.includes('<PanditAvatar'), 'HomeClient renders PanditAvatar on pandit cards');
+  console.log('PASS HomeClient live pandits and avatar hydration verified');
 
   console.log('--- ALL PANDIT AVATAR & APPROVAL FRONTEND CHECKS PASSED! ---');
 }

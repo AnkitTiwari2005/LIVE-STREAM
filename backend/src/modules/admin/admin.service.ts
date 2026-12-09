@@ -257,6 +257,7 @@ export class AdminService implements OnModuleInit {
       }),
     ]);
 
+    dbActivity.bumpPublicPanditsVersion();
     return { message: `User status changed to ${status}`, user: updated[0] };
   }
 
@@ -918,6 +919,7 @@ export class AdminService implements OnModuleInit {
       });
     }
 
+    dbActivity.bumpPublicPanditsVersion();
     return updated;
   }
 
@@ -992,6 +994,7 @@ export class AdminService implements OnModuleInit {
       });
     }
 
+    dbActivity.bumpPublicPanditsVersion();
     return updated;
   }
 
@@ -1148,6 +1151,7 @@ export class AdminService implements OnModuleInit {
 
     await deleteKycFilesBestEffort(kycKeys, this.storageService, this.logger, userId);
     dbActivity.bumpPublicStreamsVersion();
+    dbActivity.bumpPublicPanditsVersion();
     dbActivity.markRemindersDirty();
 
     return {
@@ -1193,6 +1197,7 @@ export class AdminService implements OnModuleInit {
     ]);
 
     dbActivity.bumpPublicStreamsVersion();
+    dbActivity.bumpPublicPanditsVersion();
     return {
       message: 'Account deletion request cancelled and account restored to active status.',
       userId,
@@ -1681,6 +1686,7 @@ export class AdminService implements OnModuleInit {
           });
       }
 
+      dbActivity.bumpPublicPanditsVersion();
       return {
         message: 'Pandit profile photo approved and published.',
         avatarUrl: promoted.publicUrl,
@@ -1804,6 +1810,7 @@ export class AdminService implements OnModuleInit {
       await this.storageService.deleteFile(previousLocalKey).catch(() => {});
     }
 
+    dbActivity.bumpPublicPanditsVersion();
     return {
       message: 'Verified KYC photo set as Pandit profile picture.',
       avatarUrl: promoted.publicUrl,
@@ -1935,6 +1942,10 @@ export class AdminService implements OnModuleInit {
           },
         })
         .catch(() => {});
+    }
+
+    if (updated > 0) {
+      dbActivity.bumpPublicPanditsVersion();
     }
 
     return {

@@ -23,6 +23,9 @@ import { ensureWritableStorageDir, resolveStorageDirs } from './common/storage-p
 import { RedisIoAdapter } from './common/redis/redis-io.adapter';
 import { findPendingMigrations } from './common/migration-check';
 import { PrismaService } from './database/prisma.service';
+import { StreamersService } from './modules/streamers/streamers.service';
+import { RETIRED_PANDIT_SLUGS } from './common/pandit-bio.util';
+import { rewritePanditShellHtml } from './common/pandit-html-meta.util';
 
 const bootstrapLogger = new Logger('Bootstrap');
 
@@ -228,11 +231,35 @@ Sitemap: ${siteOrigin}/sitemap.xml
 `);
   });
 
-  expressApp.get('/sitemap.xml', (_req: any, res: any) => {
+  const CURATED_SITEMAP_PANDIT_SLUGS = [
+    'rohit-tiwari',
+    'santosh-shastri',
+    'ravi-pathak',
+    'nitin-sharma',
+    'umesh-shastri',
+    'kuber-tripathi',
+    'subhash-shastri',
+    'sumit-shastri',
+    'nandkishor-tripathi',
+  ];
+
+  expressApp.get('/sitemap.xml', async (_req: any, res: any) => {
     // R-08: Build all URLs from siteOrigin (FRONTEND_ORIGIN env var).
     // Removed /api/docs — it is disabled in production (ENABLE_SWAGGER gate).
     // Date is generated at request time so it stays current after deploys.
     const today = new Date().toISOString().slice(0, 10);
+    const panditSlugSet = new Set<string>(CURATED_SITEMAP_PANDIT_SLUGS);
+    try {
+      const publicPandits = await app.get(StreamersService).getPublicPandits();
+      for (const p of publicPandits || []) {
+        if (typeof p?.slug === 'string' && p.slug.trim()) {
+          panditSlugSet.add(p.slug.trim().toLowerCase());
+        }
+      }
+    } catch {
+      // Keep curated baseline slugs if DB lookup fails temporarily
+    }
+
     const sitemapRoutes = [
       { loc: '/', changefreq: 'hourly', priority: '1.0' },
       { loc: '/pooja/', changefreq: 'daily', priority: '0.9' },
@@ -246,17 +273,11 @@ Sitemap: ${siteOrigin}/sitemap.xml
       { loc: '/privacy/', changefreq: 'monthly', priority: '0.7' },
       { loc: '/refund/', changefreq: 'monthly', priority: '0.7' },
       { loc: '/grievance/', changefreq: 'monthly', priority: '0.7' },
-      ...[
-        'rohit-tiwari',
-        'santosh-shastri',
-        'ravi-pathak',
-        'nitin-sharma',
-        'umesh-shastri',
-        'kuber-tripathi',
-        'subhash-shastri',
-        'sumit-shastri',
-        'nandkishor-tripathi',
-      ].map((slug) => ({ loc: `/pandit/${slug}/`, changefreq: 'weekly', priority: '0.8' })),
+      ...[...panditSlugSet].map((slug) => ({
+        loc: `/pandit/${encodeURIComponent(slug)}/`,
+        changefreq: 'weekly',
+        priority: '0.8',
+      })),
     ];
     const urlEntries = sitemapRoutes
       .map(
@@ -290,8 +311,18 @@ ${urlEntries}
     // Serve static Next.js assets (_next/static, images, etc.) with aggressive caching
     expressApp.use(express.static(clientDir, { index: false, maxAge: '7d' }));
 
+    // Cache base Pandit HTML shell once per process for fast <head> metadata rewrites
+    let cachedPanditShell: string | null = null;
+    const readPanditShell = (): string | null => {
+      if (cachedPanditShell !== null) return cachedPanditShell;
+      const shellPath = path.join(clientDir, 'pandit', 'rohit-tiwari', 'index.html');
+      if (!fs.existsSync(shellPath)) return null;
+      cachedPanditShell = fs.readFileSync(shellPath, 'utf8');
+      return cachedPanditShell;
+    };
+
     // SPA Page Route Handler
-    expressApp.get('*', (req: any, res: any, next: any) => {
+    expressApp.get('*', async (req: any, res: any, next: any) => {
       // Pass all /api, /socket.io and /uploads requests
       if (req.path.startsWith('/api') || req.path.startsWith('/socket.io') || req.path.startsWith('/uploads')) {
         return next();
@@ -344,7 +375,7 @@ Sacred Live Pooja, Aarti Darshan & Vedic Astrology Streaming Platform
         return res.sendFile(safePath);
       }
 
-      const cleanPath = normalizedPath.replace(/^[\\\/]+|[\\\/]+$/g, '');
+      const cleanPath = normalizedPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
 
       // Explicit studio create check (handles /studio/create or /studio/create/)
       if (cleanPath === 'studio/create') {
@@ -385,16 +416,54 @@ Sacred Live Pooja, Aarti Darshan & Vedic Astrology Streaming Platform
         return response.status(404).send('Not Found');
       };
 
-      // Dynamic pandit profile fallback: /pandit/:id -> /pandit/rohit-tiwari/index.html
-      // Explicitly 404 retired legacy demo slugs so they do not soft-fallback to another profile.
+      // Dynamic pandit profile fallback: /pandit/:id -> rewrite <head> metadata for approved Pandits
+      // Explicitly 404 retired slugs and unknown profile paths to prevent soft-404s or metadata impersonation.
       if (cleanPath.startsWith('pandit/')) {
-        const RETIRED_PANDIT_SLUGS = new Set(['aarav-sharma', 'hariram-vyas', 'vishwanath-bhatt', 'devrishi']);
-        const requestedSlug = cleanPath.slice('pandit/'.length).replace(/\/+$/, '').toLowerCase();
-        if (RETIRED_PANDIT_SLUGS.has(requestedSlug)) {
+        const rawSegment = cleanPath.slice('pandit/'.length).replace(/\/+$/, '');
+        let rawKey = rawSegment;
+        try {
+          rawKey = decodeURIComponent(rawSegment).trim();
+        } catch {}
+        const requestedSlug = rawKey.toLowerCase();
+        if (!rawKey || RETIRED_PANDIT_SLUGS.has(requestedSlug)) {
           return sendNotFound(res);
         }
-        const panditFile = path.join(clientDir, 'pandit', 'rohit-tiwari', 'index.html');
-        if (fs.existsSync(panditFile)) return res.sendFile(panditFile);
+
+        const shellHtml = readPanditShell();
+        if (!shellHtml) {
+          return sendNotFound(res);
+        }
+
+        try {
+          const publicPandits = await app.get(StreamersService).getPublicPandits();
+          const match = (publicPandits || []).find(
+            (p: any) =>
+              (typeof p?.slug === 'string' && p.slug.toLowerCase() === requestedSlug) ||
+              p?.id === rawKey ||
+              p?.userId === rawKey,
+          );
+          if (!match) {
+            return sendNotFound(res);
+          }
+
+          const html = rewritePanditShellHtml(shellHtml, {
+            siteOrigin,
+            slug: match.slug || rawKey,
+            name: match.name || 'Verified Vedic Pandit',
+            specialties: match.specialties,
+            bio: match.bio,
+          });
+          res.type('text/html; charset=utf-8');
+          return res.send(html);
+        } catch {
+          const fallbackHtml = rewritePanditShellHtml(shellHtml, {
+            siteOrigin,
+            slug: rawKey,
+            name: 'Verified Vedic Pandit',
+          });
+          res.type('text/html; charset=utf-8');
+          return res.send(fallbackHtml);
+        }
       }
 
       // Explicit schedule route check (/schedule -> /schedule/index.html)

@@ -761,6 +761,9 @@ export class AuthService {
       data: updateData,
       include: { streamerProfile: true },
     });
+    if (data.name !== undefined && updated.streamerProfile) {
+      dbActivity.bumpPublicPanditsVersion();
+    }
     return this.formatSessionUserPayload(updated);
   }
 
@@ -1034,6 +1037,7 @@ export class AuthService {
       }
 
       dbActivity.bumpPublicStreamsVersion();
+      dbActivity.bumpPublicPanditsVersion();
       return {
         pendingApproval: true,
         dueCoins,

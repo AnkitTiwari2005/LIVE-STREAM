@@ -5,6 +5,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Search, ChevronRight, X, Radio } from 'lucide-react';
 import { useLang } from '@/lib/i18n/context';
+import { PanditAvatar } from '@/components/PanditAvatar';
+import {
+  CURATED_PANDITS,
+  mergePublicPanditsDirectory,
+  type PanditDirectoryItem,
+  type PublicPanditApiItem,
+} from '@/data/curatedPandits';
 
 interface SearchItem {
   title: string;
@@ -14,96 +21,38 @@ interface SearchItem {
   category: string;
   categoryHi?: string;
   url: string;
-  image: string;
+  image?: string | null;
   keywords: string;
 }
 
-// M-10: Static directory now contains only stable site sections.
-// Live streams are fetched from the real API and merged at the top of results.
+function toPanditSearchItem(p: PanditDirectoryItem): SearchItem {
+  return {
+    title: p.name,
+    subtitle: p.title,
+    subtitleHi: p.titleHi,
+    category: 'Pandit',
+    categoryHi: 'पंडित जी',
+    url: `/pandit/${encodeURIComponent(p.slug)}/`,
+    image: p.image,
+    keywords: [
+      'pandit',
+      'acharya',
+      p.name,
+      p.slug.replace(/-/g, ' '),
+      p.title,
+      p.titleHi,
+      ...p.specialties,
+      ...p.specialtiesHi,
+      p.searchKeywords || '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase(),
+  };
+}
+
+// M-10: Static directory holds stable platform destinations; Pandits and live streams load dynamically.
 const STATIC_DIRECTORY: SearchItem[] = [
-  {
-    title: 'पंडित रोहित तिवारी (ज्योतिषाचार्य)',
-    subtitle: 'Matrimonial advisor & Astrologer (Founder)',
-    subtitleHi: 'वैवाहिक परामर्शदाता एवं ज्योतिषाचार्य (संस्थापक)',
-    category: 'Pandit',
-    categoryHi: 'पंडित जी',
-    url: '/pandit/rohit-tiwari',
-    image: '/images/pandits/pandit-rohit-tiwari.webp',
-    keywords: 'pandit rohit tiwari matrimonial advisor astrologer jyotishacharya founder vivah kundli milan',
-  },
-  {
-    title: 'पंडित संतोष कुमार शास्त्री',
-    subtitle: 'ज्योतिष एवं वास्तु विशेषज्ञ (Co-Founder)',
-    subtitleHi: 'ज्योतिष एवं वास्तु विशेषज्ञ (सह-संस्थापक)',
-    category: 'Pandit',
-    categoryHi: 'पंडित जी',
-    url: '/pandit/santosh-shastri',
-    image: '/images/pandits/pandit-santosh-shastri.webp',
-    keywords: 'pandit santosh kumar shastri vastu shastra jyotish co-founder grievance officer astrology grah shanti',
-  },
-  {
-    title: 'पंडित रवि पाठक',
-    subtitle: 'कर्मकाण्ड विशेषज्ञ',
-    category: 'Pandit',
-    categoryHi: 'पंडित जी',
-    url: '/pandit/ravi-pathak',
-    image: '/images/pandits/pandit-ravi-pathak.webp',
-    keywords: 'pandit ravi pathak karmakand ganesh pujan maha yagya vedic anushthan',
-  },
-  {
-    title: 'पंडित नितिन शर्मा',
-    subtitle: 'कर्मकाण्ड, सुंदरकांड विशेषज्ञ',
-    category: 'Pandit',
-    categoryHi: 'पंडित जी',
-    url: '/pandit/nitin-sharma',
-    image: '/images/pandits/pandit-nitin-sharma.webp',
-    keywords: 'pandit nitin sharma karmakand sunderkand sundarkand hanuman chalisa vedic path',
-  },
-  {
-    title: 'पंडित उमेश शास्त्री',
-    subtitle: 'रुद्राभिषेक एवं देवी पूजा',
-    category: 'Pandit',
-    categoryHi: 'पंडित जी',
-    url: '/pandit/umesh-shastri',
-    image: '/images/pandits/pandit-umesh-shastri.webp',
-    keywords: 'pandit umesh shastri rudrabhishek devi pooja durga saptashati chandi path',
-  },
-  {
-    title: 'आचार्य कुबेर दत्त त्रिपाठी',
-    subtitle: 'ज्योतिष कर्मकाण्ड विशेषज्ञ',
-    category: 'Pandit',
-    categoryHi: 'पंडित जी',
-    url: '/pandit/kuber-tripathi',
-    image: '/images/pandits/acharya-kuber-tripathi.webp',
-    keywords: 'acharya kuber dutt tripathi jyotish karmakand bhajan sankalp seva',
-  },
-  {
-    title: 'पंडित सुभाष शास्त्री',
-    subtitle: 'सत्य नारायण पूजा, दुर्गासप्तशती पाठ, नवग्रहपूजन, रुद्राभिषेक',
-    category: 'Pandit',
-    categoryHi: 'पंडित जी',
-    url: '/pandit/subhash-shastri',
-    image: '/images/pandits/pandit-subhash-shastri.webp',
-    keywords: 'pandit subhash shastri satyanarayan pooja durga saptashati navgrah poojan rudrabhishek',
-  },
-  {
-    title: 'पंडित सुमित शास्त्री (कर्मकांड,ज्योतिष)',
-    subtitle: 'कर्मकांड एवं ज्योतिष विशेषज्ञ',
-    category: 'Pandit',
-    categoryHi: 'पंडित जी',
-    url: '/pandit/sumit-shastri',
-    image: '/images/pandits/pandit-sumit-shastri.webp',
-    keywords: 'pandit sumit shastri karmakand jyotish astrology pooja vidhi',
-  },
-  {
-    title: 'पंडित नंदकिशोर त्रिपाठी (कर्मकांड,ज्योतिष)',
-    subtitle: 'कर्मकांड एवं ज्योतिष विशेषज्ञ',
-    category: 'Pandit',
-    categoryHi: 'पंडित जी',
-    url: '/pandit/nandkishor-tripathi',
-    image: '/images/pandits/pandit-nandkishor-tripathi.webp',
-    keywords: 'pandit nandkishor tripathi karmakand jyotish astrology graha shanti anushthan',
-  },
   {
     title: 'Sacred Coin Wallet',
     titleHi: 'पवित्र कॉइन वॉलेट',
@@ -184,16 +133,28 @@ export function SearchPalette({
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  // M-10: Live streams fetched from real API, merged at top of results
+  // M-10: Live streams & approved Pandits fetched from real API
   const [liveStreamItems, setLiveStreamItems] = useState<SearchItem[]>([]);
+  const [panditItems, setPanditItems] = useState<SearchItem[]>(() =>
+    CURATED_PANDITS.map(toPanditSearchItem),
+  );
 
-  // M-10: Fetch live & upcoming streams from the real public API when palette opens
+  // M-10: Fetch live/upcoming streams and approved Pandits when palette opens
   useEffect(() => {
     if (!isOpen) return;
+    let cancelled = false;
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
-    fetch(`${apiUrl}/streams/public`)
-      .then((r) => r.ok ? r.json() : [])
-      .then((streams: any[]) => {
+
+    Promise.all([
+      fetch(`${apiUrl}/streams/public`)
+        .then((r) => (r.ok ? r.json() : []))
+        .catch(() => []),
+      fetch(`${apiUrl}/streamers/public`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ]).then(([streams, panditRows]: [any[], PublicPanditApiItem[] | null]) => {
+      if (cancelled) return;
+      if (Array.isArray(streams)) {
         const items: SearchItem[] = streams
           .filter((s) => s.status === 'LIVE' || s.status === 'SCHEDULED')
           .slice(0, 5)
@@ -203,13 +164,20 @@ export function SearchPalette({
             subtitleHi: `${s.status === 'LIVE' ? '🔴 अभी लाइव' : '🗓 निर्धारित'} · ${s.streamer?.name || 'सत्यापित पंडित जी'}`,
             category: s.status === 'LIVE' ? 'Live' : 'Scheduled',
             categoryHi: s.status === 'LIVE' ? 'लाइव' : 'निर्धारित',
-            url: `/stream/${s.id}`,
+            url: `/stream/${s.id}/`,
             image: s.thumbnailUrl || '/images/hero-bg-v2.webp',
             keywords: `${s.title} ${s.streamer?.name || ''} live stream aarti pooja`,
           }));
         setLiveStreamItems(items);
-      })
-      .catch(() => setLiveStreamItems([]));
+      }
+      if (Array.isArray(panditRows) && panditRows.length > 0) {
+        setPanditItems(mergePublicPanditsDirectory(panditRows).map(toPanditSearchItem));
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen]);
 
   useEffect(() => {
@@ -241,15 +209,17 @@ export function SearchPalette({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // M-10: Merge live API results (always at top) with static directory
-  const allItems = [...liveStreamItems, ...STATIC_DIRECTORY];
+  // M-10: Merge live streams (top), approved Pandits directory, and core platform pages
+  const allItems = [...liveStreamItems, ...panditItems, ...STATIC_DIRECTORY];
 
   const filteredItems = query.trim()
     ? allItems.filter((item) => {
         const q = query.toLowerCase();
         return (
           item.title.toLowerCase().includes(q) ||
+          (item.titleHi && item.titleHi.toLowerCase().includes(q)) ||
           item.subtitle.toLowerCase().includes(q) ||
+          (item.subtitleHi && item.subtitleHi.toLowerCase().includes(q)) ||
           item.keywords.toLowerCase().includes(q)
         );
       })
@@ -362,10 +332,13 @@ export function SearchPalette({
                   }`}
                 >
                   <div className="relative shrink-0">
-                    <img
+                    <PanditAvatar
                       src={item.image}
+                      name={displayTitle}
                       alt={displayTitle}
-                      className="w-11 h-11 rounded-lg object-cover border border-stone-200 dark:border-gold/20"
+                      className="w-11 h-11 rounded-lg border border-stone-200 dark:border-gold/20"
+                      imgClassName="w-full h-full object-cover"
+                      textClassName="text-xs font-bold"
                     />
                     {isLive && (
                       <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-red-500 border-2 border-white dark:border-stone-900 animate-pulse" />

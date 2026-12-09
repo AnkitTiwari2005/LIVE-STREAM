@@ -45,6 +45,12 @@ import { STARTER_PRICE_INR } from '@/lib/economy';
 import { getClientSessionUser, hasClientSession } from '@/lib/auth-session';
 import { useLang } from '@/lib/i18n/context';
 import {
+  CURATED_PANDITS,
+  mergePublicPanditsDirectory,
+  type PanditDirectoryItem,
+  type PublicPanditApiItem,
+} from '@/data/curatedPandits';
+import {
   formatExperienceLabel,
   formatLocaleDateTime,
   translateCategoryLabel,
@@ -233,117 +239,6 @@ const FALLBACK_THUMBNAILS = [
   '/images/photo-1577083753695-e010191bacb5.webp', // Grand Deepotsav
 ];
 
-const CURATED_PANDITS = [
-  {
-    slug: 'rohit-tiwari',
-    name: 'पंडित रोहित तिवारी (ज्योतिषाचार्य)',
-    title: 'Matrimonial Advisor & Astrologer (Founder)',
-    titleHi: 'वैवाहिक परामर्शदाता एवं ज्योतिषाचार्य (संस्थापक)',
-    experience: '18 Years Seva',
-    specialties: ['Matrimonial Advisor', 'Kundli Milan', 'Vedic Astrology', 'Vivah Sanskar'],
-    specialtiesHi: ['वैवाहिक परामर्श', 'कुंडली मिलान', 'वैदिक ज्योतिष', 'विवाह संस्कार'],
-    image: '/images/pandits/pandit-rohit-tiwari.webp',
-    hasSpecialBadge: true,
-    specialBadgeTitle: 'संस्थापक एवं मुख्य ज्योतिषाचार्य',
-  },
-  {
-    slug: 'santosh-shastri',
-    name: 'पंडित संतोष कुमार शास्त्री',
-    title: 'Jyotish & Vastu Acharya (Co-Founder)',
-    titleHi: 'ज्योतिष एवं वास्तु विशेषज्ञ (सह-संस्थापक)',
-    experience: '20 Years Seva',
-    specialties: ['Vedic Astrology', 'Vastu Shastra', 'Kundli Milan', 'Grah Shanti'],
-    specialtiesHi: ['वैदिक ज्योतिष', 'वास्तु शास्त्र', 'कुंडली मिलान', 'ग्रह शांति'],
-    image: '/images/pandits/pandit-santosh-shastri.webp',
-    hasSpecialBadge: true,
-    specialBadgeTitle: 'सह-संस्थापक एवं वास्तु रत्न',
-  },
-  {
-    slug: 'ravi-pathak',
-    name: 'पंडित रवि पाठक',
-    title: 'Karmakand Acharya',
-    titleHi: 'कर्मकाण्ड विशेषज्ञ',
-    experience: '12 Years Seva',
-    specialties: ['Karmakand', 'Maha Yagya', 'Ganesh Pujan', 'Vedic Anushthan'],
-    specialtiesHi: ['कर्मकाण्ड', 'महायज्ञ', 'गणेश पूजन', 'वैदिक अनुष्ठान'],
-    image: '/images/pandits/pandit-ravi-pathak.webp',
-    hasSpecialBadge: true,
-    specialBadgeTitle: 'कर्मकाण्ड रत्न',
-  },
-  {
-    slug: 'nitin-sharma',
-    name: 'पंडित नितिन शर्मा',
-    title: 'Karmakand & Sundarkand Specialist',
-    titleHi: 'कर्मकाण्ड एवं सुंदरकांड विशेषज्ञ',
-    experience: '10 Years Seva',
-    specialties: ['Karmakand', 'Sundarkand Path', 'Hanuman Aradhana', 'Vedic Path'],
-    specialtiesHi: ['कर्मकाण्ड', 'सुंदरकांड पाठ', 'हनुमान आराधना', 'वैदिक पाठ'],
-    image: '/images/pandits/pandit-nitin-sharma.webp',
-    hasSpecialBadge: true,
-    specialBadgeTitle: 'सुंदरकांड रत्न',
-  },
-  {
-    slug: 'umesh-shastri',
-    name: 'पंडित उमेश शास्त्री',
-    title: 'Rudrabhishek & Devi Pooja Acharya',
-    titleHi: 'रुद्राभिषेक एवं देवी पूजा विशेषज्ञ',
-    experience: '16 Years Seva',
-    specialties: ['Rudrabhishek', 'Devi Pooja', 'Durga Path', 'Maha Abhishek'],
-    specialtiesHi: ['रुद्राभिषेक', 'देवी पूजा', 'दुर्गा पाठ', 'महाभिषेक'],
-    image: '/images/pandits/pandit-umesh-shastri.webp',
-    hasSpecialBadge: true,
-    specialBadgeTitle: 'रुद्राभिषेक शिरोमणि',
-  },
-  {
-    slug: 'kuber-tripathi',
-    name: 'आचार्य कुबेर दत्त त्रिपाठी',
-    title: 'Jyotish & Karmakand Acharya',
-    titleHi: 'ज्योतिष कर्मकाण्ड विशेषज्ञ',
-    experience: '14 Years Seva',
-    specialties: ['Jyotish', 'Karmakand', 'Bhajan Sandhya', 'Sankalp Seva'],
-    specialtiesHi: ['ज्योतिष', 'कर्मकाण्ड', 'भजन संध्या', 'संकल्प सेवा'],
-    image: '/images/pandits/acharya-kuber-tripathi.webp',
-    hasSpecialBadge: true,
-    specialBadgeTitle: 'ज्योतिष कर्मकाण्ड भूषण',
-  },
-  {
-    slug: 'subhash-shastri',
-    name: 'पंडित सुभाष शास्त्री',
-    title: 'Satyanarayan Katha, Durga Saptashati, Navgrah & Rudrabhishek Acharya',
-    titleHi: 'सत्यनारायण पूजा, दुर्गासप्तशती पाठ, नवग्रह पूजन, रुद्राभिषेक',
-    experience: '15 Years Seva',
-    specialties: ['Satyanarayan Pooja', 'Durga Saptashati', 'Navgrah Poojan', 'Rudrabhishek'],
-    specialtiesHi: ['सत्यनारायण पूजा', 'दुर्गा सप्तशती', 'नवग्रह पूजन', 'रुद्राभिषेक'],
-    image: '/images/pandits/pandit-subhash-shastri.webp',
-    hasSpecialBadge: true,
-    specialBadgeTitle: 'वैदिक विद्वान रत्न',
-  },
-  {
-    slug: 'sumit-shastri',
-    name: 'पंडित सुमित शास्त्री (कर्मकांड,ज्योतिष)',
-    title: 'Karmakand & Jyotish Acharya',
-    titleHi: 'कर्मकाण्ड एवं ज्योतिष विशेषज्ञ',
-    experience: '11 Years Seva',
-    specialties: ['Karmakand', 'Vedic Astrology', 'Pooja Vidhi', 'Kundli Milan'],
-    specialtiesHi: ['कर्मकाण्ड', 'वैदिक ज्योतिष', 'पूजा विधि', 'कुंडली मिलान'],
-    image: '/images/pandits/pandit-sumit-shastri.webp',
-    hasSpecialBadge: true,
-    specialBadgeTitle: 'कर्मकांड एवं ज्योतिष विशेषज्ञ',
-  },
-  {
-    slug: 'nandkishor-tripathi',
-    name: 'पंडित नंदकिशोर त्रिपाठी (कर्मकांड,ज्योतिष)',
-    title: 'Karmakand & Jyotish Acharya',
-    titleHi: 'कर्मकाण्ड एवं ज्योतिष विशेषज्ञ',
-    experience: '13 Years Seva',
-    specialties: ['Karmakand', 'Vedic Astrology', 'Graha Shanti', 'Anushthan'],
-    specialtiesHi: ['कर्मकाण्ड', 'वैदिक ज्योतिष', 'ग्रह शांति', 'अनुष्ठान'],
-    image: '/images/pandits/pandit-nandkishor-tripathi.webp',
-    hasSpecialBadge: true,
-    specialBadgeTitle: 'कर्मकांड एवं ज्योतिष विशेषज्ञ',
-  },
-];
-
 const DEVOTEE_TESTIMONIALS = [
   {
     name: 'Dr. Ramesh Sundaram',
@@ -397,7 +292,7 @@ export default function HomeClient() {
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
   const [selectedSevaId, setSelectedSevaId] = useState<string | undefined>(undefined);
   const [user, setUser] = useState<any>(null);
-  const [featuredAvatars, setFeaturedAvatars] = useState<Record<string, string>>({});
+  const [pandits, setPandits] = useState<PanditDirectoryItem[]>(CURATED_PANDITS);
 
   useEffect(() => {
     const syncUser = () => {
@@ -445,26 +340,26 @@ export default function HomeClient() {
 
   useEffect(() => {
     let cancelled = false;
-    async function loadCategoriesAndAvatars() {
+    async function loadCategoriesAndPandits() {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
       try {
-        const [catRes, avRes] = await Promise.all([
+        const [catRes, panditRes] = await Promise.all([
           fetch(`${apiUrl}/admin/categories`).catch(() => null),
-          fetch(`${apiUrl}/streamers/featured-avatars`).catch(() => null),
+          fetch(`${apiUrl}/streamers/public`).catch(() => null),
         ]);
         if (catRes?.ok && !cancelled) {
           const cats = await catRes.json();
           setCategories(cats);
         }
-        if (avRes?.ok && !cancelled) {
-          const avData = await avRes.json();
-          if (avData?.avatars && typeof avData.avatars === 'object') {
-            setFeaturedAvatars(avData.avatars);
+        if (panditRes?.ok && !cancelled) {
+          const panditRows: PublicPanditApiItem[] = await panditRes.json();
+          if (Array.isArray(panditRows) && panditRows.length > 0) {
+            setPandits(mergePublicPanditsDirectory(panditRows));
           }
         }
       } catch {}
     }
-    loadCategoriesAndAvatars();
+    loadCategoriesAndPandits();
     return () => {
       cancelled = true;
     };
@@ -1271,24 +1166,27 @@ export default function HomeClient() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {CURATED_PANDITS.map((p) => {
+          {pandits.map((p) => {
             const pTitle = lang === 'hi' ? p.titleHi : p.title;
-            const pSpecs = lang === 'hi' ? p.specialtiesHi : p.specialties;
+            const pSpecs = (lang === 'hi' ? p.specialtiesHi : p.specialties).slice(0, 4);
+            const pExperience = p.experience
+              ? formatExperienceLabel(p.experience, lang)
+              : L('Verified Acharya', 'सत्यापित आचार्य');
             return (
             <div
-              key={p.name}
+              key={p.id || p.slug}
               className="rounded-2xl bg-white dark:bg-obsidian-soft border border-stone-200 dark:border-gold/15 overflow-hidden shadow-lg dark:shadow-xl hover:border-amber-400 dark:hover:border-gold/40 transition group"
             >
               <div className="relative aspect-square overflow-hidden bg-stone-900 on-photo">
                 <PanditAvatar
-                  src={featuredAvatars[p.slug] || p.image}
+                  src={p.image}
                   name={p.name}
                   alt={p.name}
                   className="w-full h-full"
                   imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   textClassName="text-4xl font-bold"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent pointer-events-none" />
                 {p.hasSpecialBadge && (
                   <div className="absolute top-3 left-3 z-10 max-w-[65%]">
                     <SpecialPanditBadge title={p.specialBadgeTitle} size="sm" />
@@ -1315,23 +1213,25 @@ export default function HomeClient() {
                   </div>
                 )}
                 <div className="pandit-stats flex items-center justify-between text-[11px] pt-1 font-semibold">
-                  <span>{formatExperienceLabel(p.experience, lang)}</span>
+                  <span>{pExperience}</span>
                   {/* R-04: Removed fake review count */}
                 </div>
-                <div className="flex flex-wrap gap-1 pt-2">
-                  {pSpecs.map((s) => (
-                    <span
-                      key={s}
-                      className="pandit-specialty-tag text-[9px] font-bold uppercase tracking-wider border px-2 py-0.5 rounded"
-                    >
-                      {s}
-                    </span>
-                  ))}
-                </div>
+                {pSpecs.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-2">
+                    {pSpecs.map((s) => (
+                      <span
+                        key={s}
+                        className="pandit-specialty-tag text-[9px] font-bold uppercase tracking-wider border px-2 py-0.5 rounded"
+                      >
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 <div className="pt-3 border-t border-stone-200 dark:border-gold/10 flex items-center justify-between gap-2">
                   <Link
-                    href={`/pandit/${p.slug}`}
+                    href={`/pandit/${encodeURIComponent(p.slug)}/`}
                     className="pandit-btn-profile flex-1 py-1.5 px-3 border rounded-xl text-center text-xs font-black transition shadow-sm"
                   >
                     <span className="font-black">{L('View Profile & Sevas', 'प्रोफ़ाइल एवं सेवाएँ देखें')}</span>

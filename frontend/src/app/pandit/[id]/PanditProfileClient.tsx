@@ -38,6 +38,10 @@ import { formatInrFromCoins } from '@/lib/economy';
 import { useLang } from '@/lib/i18n/context';
 import { StreamSharePopover } from '@/components/StreamSharePopover';
 import {
+  PANDIT_SPECIALTY_HI,
+  buildPanditRoleSubtitle,
+} from '@/data/panditSpecialties';
+import {
   formatCoins,
   formatExperienceLabel,
   formatLocaleDateTime,
@@ -92,34 +96,7 @@ const LANGUAGE_HI: Record<string, string> = {
   Awadhi: 'अवधी',
 };
 
-const SPECIALTY_HI: Record<string, string> = {
-  'Matrimonial Advisor': 'वैवाहिक परामर्श',
-  'Kundli Milan': 'कुंडली मिलान',
-  'Vedic Astrology': 'वैदिक ज्योतिष',
-  'Vivah Sanskar': 'विवाह संस्कार',
-  'Vastu Shastra': 'वास्तु शास्त्र',
-  'Grah Shanti': 'ग्रह शांति',
-  'Graha Shanti': 'ग्रह शांति',
-  Karmakand: 'कर्मकाण्ड',
-  'Maha Yagya': 'महायज्ञ',
-  'Ganesh Pujan': 'गणेश पूजन',
-  'Vedic Anushthan': 'वैदिक अनुष्ठान',
-  'Sundarkand Path': 'सुंदरकांड पाठ',
-  'Hanuman Aradhana': 'हनुमान आराधना',
-  'Vedic Path': 'वैदिक पाठ',
-  Rudrabhishek: 'रुद्राभिषेक',
-  'Devi Pooja': 'देवी पूजा',
-  'Durga Path': 'दुर्गा पाठ',
-  'Maha Abhishek': 'महाभिषेक',
-  Jyotish: 'ज्योतिष',
-  'Bhajan Sandhya': 'भजन संध्या',
-  'Sankalp Seva': 'संकल्प सेवा',
-  'Satyanarayan Pooja': 'सत्यनारायण पूजा',
-  'Durga Saptashati': 'दुर्गा सप्तशती',
-  'Navgrah Poojan': 'नवग्रह पूजन',
-  'Pooja Vidhi': 'पूजा विधि',
-  Anushthan: 'अनुष्ठान',
-};
+const SPECIALTY_HI = PANDIT_SPECIALTY_HI;
 
 const CURATED_SHOWCASE: Record<string, PanditData> = {
   'rohit-tiwari': {
@@ -520,7 +497,7 @@ export default function PanditProfileClient() {
       const curated = CURATED_SHOWCASE[id];
       try {
         // N-07: Query real backend streamer profile
-        const res = await apiFetch(`/streamers/profile/${id}`);
+        const res = await apiFetch(`/streamers/profile/${encodeURIComponent(id)}`);
         if (!isMounted) return;
 
         if (res && res.profile) {
@@ -541,26 +518,46 @@ export default function PanditProfileClient() {
           }));
 
           const combinedUpcoming = apiStreams.length > 0 ? apiStreams : (curated?.upcoming || []);
+          const resolvedSpecialties =
+            prof.specialties && prof.specialties.length > 0
+              ? prof.specialties
+              : curated?.specialties || [];
+          const resolvedBadgeTitle =
+            prof.specialBadgeTitle || curated?.specialBadgeTitle || 'आचार्य रत्न';
 
           setPandit({
             id: prof.id,
             name: prof.name || curated?.name || 'Vedic Pandit',
-            title: curated?.title || (prof.templeAffiliation ? `${prof.templeAffiliation} Acharya` : 'Verified Vedic Acharya'),
-            titleHi: curated?.titleHi || (prof.templeAffiliation ? `${prof.templeAffiliation} आचार्य` : 'सत्यापित वैदिक आचार्य'),
-            experience: curated?.experience || (prof.experienceYears ? `${prof.experienceYears} Years Seva` : 'Traditional Lineage'),
+            title:
+              curated?.title ||
+              (prof.templeAffiliation
+                ? `${prof.templeAffiliation} Acharya`
+                : buildPanditRoleSubtitle(resolvedSpecialties, 'en', resolvedBadgeTitle)),
+            titleHi:
+              curated?.titleHi ||
+              (prof.templeAffiliation
+                ? `${prof.templeAffiliation} आचार्य`
+                : buildPanditRoleSubtitle(resolvedSpecialties, 'hi', resolvedBadgeTitle)),
+            experience:
+              prof.experienceYears != null
+                ? `${prof.experienceYears} Years Seva`
+                : curated?.experience || 'Traditional Lineage',
             experienceYears: prof.experienceYears || undefined,
-            specialties: (prof.specialties && prof.specialties.length > 0) ? prof.specialties : (curated?.specialties || []),
+            specialties: resolvedSpecialties,
             specialtiesHi: curated?.specialtiesHi,
             languages: (prof.languages && prof.languages.length > 0) ? prof.languages : (curated?.languages || ['Hindi', 'Sanskrit']),
             image: prof.avatarUrl || curated?.image || null,
-            bio: curated?.bio || prof.bio || 'Vedic Acharya consecrated to daily Darshan and sacred Pooja rituals.',
+            bio: prof.bio || curated?.bio || 'Vedic Acharya consecrated to daily Darshan and sacred Pooja rituals.',
             bioHi: curated?.bioHi || prof.bio || 'दैनिक दर्शन एवं पवित्र वैदिक पूजा अनुष्ठानों के लिए समर्पित वैदिक आचार्य।',
             temple: curated?.temple || prof.templeAffiliation || 'Vedic Tradition Sanctuary',
             templeHi: curated?.templeHi || prof.templeAffiliation || 'वैदिक परंपरा पीठ',
             templeAffiliation: prof.templeAffiliation || undefined,
             followerCount: prof.followerCount || curated?.followerCount || 0,
-            hasSpecialBadge: prof.hasSpecialBadge !== undefined ? prof.hasSpecialBadge : (curated?.hasSpecialBadge ?? true),
-            specialBadgeTitle: prof.specialBadgeTitle || curated?.specialBadgeTitle || 'आचार्य रत्न',
+            hasSpecialBadge:
+              prof.hasSpecialBadge !== undefined
+                ? Boolean(prof.hasSpecialBadge)
+                : Boolean(curated?.hasSpecialBadge),
+            specialBadgeTitle: resolvedBadgeTitle,
             isCurated: false,
             upcoming: combinedUpcoming,
           });
@@ -988,7 +985,7 @@ export default function PanditProfileClient() {
         variant="default"
         onConfirm={() => {
           setLoginPromptOpen(false);
-          router.push(`/login?redirect=/pandit/${id}`);
+          router.push(`/login/?redirect=/pandit/${encodeURIComponent(id)}/`);
         }}
         onCancel={() => setLoginPromptOpen(false)}
       />
