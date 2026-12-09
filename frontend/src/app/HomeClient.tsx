@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   Search,
@@ -293,16 +293,6 @@ export default function HomeClient() {
   const [selectedSevaId, setSelectedSevaId] = useState<string | undefined>(undefined);
   const [user, setUser] = useState<any>(null);
   const [pandits, setPandits] = useState<PanditDirectoryItem[]>(CURATED_PANDITS);
-  const heroVideoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    const v = heroVideoRef.current;
-    if (!v || typeof window === 'undefined') return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    v.muted = true;
-    v.defaultMuted = true;
-    v.play().catch(() => {});
-  }, []);
 
   useEffect(() => {
     const syncUser = () => {
@@ -454,37 +444,20 @@ export default function HomeClient() {
     <div className="min-h-screen bg-obsidian text-white w-full overflow-x-clip">
       {/* 1. Sacred Hero Section */}
       <section className="relative overflow-x-clip pt-10 pb-16 lg:pt-14 lg:pb-24 border-b border-gold/15 w-full max-w-full">
-        {/* Background Ambient Temple Video with Saffron Glow */}
+        {/* Background Image with Ambient Saffron Glow */}
         <div className="absolute inset-0 pointer-events-none overflow-hidden">
           {/* Ambient Warm Golden Saffron Radial Glow */}
           <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[1000px] h-[550px] bg-[radial-gradient(ellipse_at_center,rgba(245,158,11,0.22),rgba(234,88,12,0.08)_50%,transparent_75%)] blur-2xl dark:opacity-100 opacity-20" />
 
-          {/* Sacred Temple Evening Loop Video (WebM VP9 primary + H.264 MP4 Safari fallback) */}
-          <video
-            ref={heroVideoRef}
-            autoPlay
-            muted
-            loop
-            playsInline
-            preload="auto"
-            poster="/images/hero-poster.webp"
-            aria-hidden="true"
-            disablePictureInPicture
-            tabIndex={-1}
-            className="backdrop-photo h-full w-full object-cover opacity-90 brightness-110 dark:brightness-125 contrast-105 scale-[1.03] motion-reduce:hidden"
-          >
-            <source src="/videos/hero-ambient.webm" type="video/webm" />
-            <source src="/videos/hero-ambient.mp4" type="video/mp4" />
-          </video>
+          {/* Sacred Temple Photography Backdrop */}
           <img
-            src="/images/hero-poster.webp"
-            alt={L('Evening Temple Sanctum Darshan', 'संध्या मंदिर गर्भगृह दर्शन')}
-            className="backdrop-photo hidden motion-reduce:block h-full w-full object-cover opacity-85 brightness-110 dark:brightness-125 scale-[1.03]"
+            src="/images/hero-bg-v2.webp"
+            alt={L('Sandhya Ganga Aarti Haridwar Sanctum', 'संध्या गंगा आरती हरिद्वार गर्भगृह')}
+            className="backdrop-photo h-full w-full object-cover opacity-35 scale-105"
           />
 
-          {/* Smooth Gradient Vignette — keeps temple depth alive in both Light & Dark themes */}
-          <div className="absolute inset-0 bg-gradient-to-b from-obsidian/60 via-obsidian/30 to-obsidian" />
-          <div className="hidden dark:block absolute inset-0 bg-gradient-to-r from-obsidian/75 via-obsidian/25 to-transparent" />
+          {/* Smooth Gradient Vignette */}
+          <div className="absolute inset-0 bg-gradient-to-b from-obsidian/70 via-obsidian/85 to-obsidian" />
 
           {/* Mandala Background Pattern */}
           <div className="mandala-bg absolute inset-0 opacity-40 [mask-image:radial-gradient(800px_500px_at_50%_30%,black,transparent)]" />
