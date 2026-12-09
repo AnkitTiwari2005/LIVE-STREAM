@@ -55,6 +55,7 @@ function extractAvatarInitials(name?: string | null): string {
 export interface PanditAvatarProps {
   src?: string | null;
   privateStorageKey?: string | null;
+  privateEndpoint?: 'pending-avatar' | 'kyc-document';
   name?: string | null;
   alt?: string;
   className?: string;
@@ -65,6 +66,7 @@ export interface PanditAvatarProps {
 export function PanditAvatar({
   src,
   privateStorageKey,
+  privateEndpoint = 'pending-avatar',
   name,
   alt,
   className = 'w-12 h-12 rounded-full',
@@ -74,9 +76,15 @@ export function PanditAvatar({
   const [failed, setFailed] = useState(false);
   const [blobSrc, setBlobSrc] = useState<string | null>(null);
 
+  const resolvedEndpoint =
+    src && src.startsWith('/api/v1/storage/kyc-document?key=')
+      ? 'kyc-document'
+      : privateEndpoint;
   const normalizedKey =
     privateStorageKey ||
-    (src && src.startsWith('/api/v1/storage/pending-avatar?key=')
+    (src &&
+    (src.startsWith('/api/v1/storage/pending-avatar?key=') ||
+      src.startsWith('/api/v1/storage/kyc-document?key='))
       ? decodeURIComponent(src.split('?key=')[1] || '')
       : null);
 
@@ -93,7 +101,7 @@ export function PanditAvatar({
     let cancelled = false;
     let createdUrl: string | null = null;
 
-    apiRawFetch(`/storage/pending-avatar?key=${encodeURIComponent(normalizedKey)}`)
+    apiRawFetch(`/storage/${resolvedEndpoint}?key=${encodeURIComponent(normalizedKey)}`)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.blob();
@@ -117,7 +125,7 @@ export function PanditAvatar({
         URL.revokeObjectURL(createdUrl);
       }
     };
-  }, [normalizedKey]);
+  }, [normalizedKey, resolvedEndpoint]);
 
   const effectiveSrc = normalizedKey ? blobSrc : src || null;
   const displayAlt = (alt || name || 'Pandit Ji').trim() || 'Pandit Ji';

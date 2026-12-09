@@ -222,6 +222,13 @@ export default function AdminConsolePage() {
     panditName: string;
     reason: string;
   } | null>(null);
+  const [kycPhotoPickerModal, setKycPhotoPickerModal] = useState<{
+    profileId: string;
+    panditName: string;
+    docs: Array<{ documentType: string; storageKey: string }>;
+  } | null>(null);
+  const [promotingKycPhotoKey, setPromotingKycPhotoKey] = useState<string | null>(null);
+  const [kycSelectedPhoto, setKycSelectedPhoto] = useState<Record<string, string>>({});
   const [confirmAction, setConfirmAction] = useState<{
     type: 'endStream' | 'deleteWord' | 'deleteCategory' | 'approveDeletion' | 'rejectDeletion';
     id: string;
@@ -911,19 +918,66 @@ export default function AdminConsolePage() {
       });
       return;
     }
-    await submitKycDecision(profileId, 'APPROVED', undefined);
+    const app = kycList.find((a) => a.id === profileId);
+    const docs = Array.isArray(app?.kycDocuments) ? app.kycDocuments : [];
+    const defaultExplicit = docs.find(
+      (d: any) =>
+        d?.documentType === 'PHOTOGRAPH' &&
+        typeof d?.storageKey === 'string' &&
+        /\.(jpg|jpeg|png|webp)$/i.test(d.storageKey),
+    )?.storageKey;
+    const selectedChoice = kycSelectedPhoto[profileId] ?? defaultExplicit ?? 'NONE';
+    await submitKycDecision(profileId, 'APPROVED', undefined, selectedChoice);
   };
 
-  const submitKycDecision = async (profileId: string, decision: 'APPROVED' | 'REJECTED', rejectionReason?: string) => {
+  const submitKycDecision = async (
+    profileId: string,
+    decision: 'APPROVED' | 'REJECTED',
+    rejectionReason?: string,
+    selectedPhotoChoice?: string,
+  ) => {
     try {
+      const payload: Record<string, any> = { decision, rejectionReason };
+      if (decision === 'APPROVED') {
+        if (selectedPhotoChoice === 'NONE') {
+          payload.skipPhotoPromotion = true;
+        } else if (selectedPhotoChoice) {
+          payload.approvedPhotoKey = selectedPhotoChoice;
+        }
+      }
       await apiFetch(`/streamers/admin/applications/${profileId}`, {
         method: 'PATCH',
-        body: JSON.stringify({ decision, rejectionReason }),
+        body: JSON.stringify(payload),
       });
       loadAdminData();
       toast.success(L('KYC status updated successfully.', 'KYC स्थिति सफलतापूर्वक अपडेट हुई।'));
     } catch (err: any) {
       toast.error(err.message || L('Failed to update KYC status.', 'KYC स्थिति अपडेट नहीं हो सकी।'));
+    }
+  };
+
+  const handlePromoteKycPhoto = async (profileId: string, storageKey: string) => {
+    if (promotingKycPhotoKey) return;
+    setPromotingKycPhotoKey(storageKey);
+    try {
+      const res = await apiFetch<any>(`/admin/pandits/${profileId}/promote-kyc-photo`, {
+        method: 'POST',
+        body: JSON.stringify({ storageKey }),
+      });
+      if (res?.avatarUrl) {
+        setPanditsList((prev) =>
+          prev.map((p) => (p.id === profileId ? { ...p, avatarUrl: res.avatarUrl } : p)),
+        );
+      }
+      setKycPhotoPickerModal(null);
+      toast.success(
+        L('Verified KYC photo published as Pandit profile picture.', 'सत्यापित KYC फ़ोटो पंडित प्रोफ़ाइल चित्र के रूप में सेट हो गई।'),
+      );
+      loadAdminData();
+    } catch (err: any) {
+      toast.error(err.message || L('Failed to set KYC photo.', 'KYC फ़ोटो सेट नहीं हो सकी।'));
+    } finally {
+      setPromotingKycPhotoKey(null);
     }
   };
 
@@ -1177,6 +1231,71 @@ export default function AdminConsolePage() {
               >
                 {L('Confirm Decline', 'अस्वीकृति की पुष्टि करें')}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Admin KYC Photo Preview & Selection Modal */}
+      {kycPhotoPickerModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm px-4">
+          <div className="w-full max-w-2xl bg-stone-900 border border-gold/30 rounded-2xl shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <Camera className="w-4 h-4 text-gold" aria-hidden="true" />
+                  <span>{L('Inspect KYC Images for', 'KYC छवियाँ जाँचें:')} {kycPhotoPickerModal.panditName}</span>
+                </h3>
+                <p className="text-xs text-amber-300 bg-amber-950/50 border border-amber-600/40 rounded-xl px-3 py-2 mt-2">
+                  {L(
+                    'Only publish an image showing the Pandit portrait face. Never publish Aadhaar, PAN, or identity documents.',
+                    'केवल वही छवि प्रकाशित करें जिसमें पंडित जी का स्पष्ट चेहरा हो। आधार, पैन या पहचान पत्र कभी प्रकाशित न करें।',
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setKycPhotoPickerModal(null)}
+                aria-label={L('Close modal', 'बंद करें')}
+                className="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 transition shrink-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {kycPhotoPickerModal.docs.map((doc) => {
+                const busy = promotingKycPhotoKey === doc.storageKey;
+                return (
+                  <div
+                    key={doc.storageKey}
+                    className="bg-stone-950 border border-stone-800 rounded-2xl p-4 flex flex-col items-center gap-3 text-center"
+                  >
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-stone-800 text-amber-300 border border-stone-700">
+                      {doc.documentType}
+                    </span>
+                    <PanditAvatar
+                      privateStorageKey={doc.storageKey}
+                      privateEndpoint="kyc-document"
+                      name={kycPhotoPickerModal.panditName}
+                      alt={`${kycPhotoPickerModal.panditName} (${doc.documentType})`}
+                      className="w-36 h-36 rounded-2xl border border-stone-700"
+                      imgClassName="w-full h-full object-contain bg-black"
+                      textClassName="text-xl font-bold"
+                    />
+                    <button
+                      type="button"
+                      disabled={Boolean(promotingKycPhotoKey)}
+                      onClick={() => handlePromoteKycPhoto(kycPhotoPickerModal.profileId, doc.storageKey)}
+                      className="w-full py-2 px-3 rounded-xl bg-green-700 hover:bg-green-600 text-white text-xs font-bold transition disabled:opacity-50"
+                    >
+                      {busy
+                        ? L('Publishing...', 'प्रकाशित हो रहा है...')
+                        : L('Set as Profile Photo', 'प्रोफ़ाइल फ़ोटो बनाएँ')}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1654,6 +1773,27 @@ export default function AdminConsolePage() {
                           : L('Mark Verified', 'सत्यापित चिह्नित करें')}
                       </span>
                     </button>
+
+                    {/* Pick Verified Photo from KYC Documents */}
+                    {Array.isArray(pandit.kycDocuments) &&
+                      pandit.kycDocuments.some((d: any) => /\.(jpg|jpeg|png|webp)$/i.test(d?.storageKey || '')) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setKycPhotoPickerModal({
+                              profileId: pandit.id,
+                              panditName: pandit.name,
+                              docs: pandit.kycDocuments.filter((d: any) =>
+                                /\.(jpg|jpeg|png|webp)$/i.test(d?.storageKey || ''),
+                              ),
+                            })
+                          }
+                          className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-amber-950/60 hover:bg-amber-900/60 text-amber-200 border border-amber-500/40 transition"
+                        >
+                          <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{L('KYC Photo', 'KYC फ़ोटो')}</span>
+                        </button>
+                      )}
 
                     {/* View Public Profile Link */}
                     <a
@@ -3249,56 +3389,119 @@ export default function AdminConsolePage() {
               {L('No pending streamer verification requests.', 'कोई लंबित पंडित सत्यापन अनुरोध नहीं है।')}
             </p>
           ) : (
-            kycList.map((app) => (
-              <div key={app.id} className="bg-stone-900 border border-stone-800 p-5 rounded-2xl flex flex-col sm:flex-row justify-between gap-4">
-                <div className="flex-1">
-                  <h3 className="font-bold text-white text-base">{app.user.name} ({app.user.email})</h3>
-                  <p className="text-xs text-stone-400 mt-1">
-                    <strong>{L('Languages:', 'भाषाएँ:')}</strong> {app.languages.join(', ')}
-                  </p>
-                  <p className="text-xs text-stone-400">
-                    <strong>{L('Specialties:', 'विशेषज्ञताएँ:')}</strong> {app.specialties.join(', ')}
-                  </p>
-                  <p className="text-xs text-stone-300 mt-2 bg-stone-950 p-2.5 rounded-xl border border-stone-800">{app.bio}</p>
-                  {app.kycDocuments && Array.isArray(app.kycDocuments) && app.kycDocuments.length > 0 && (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {app.kycDocuments.map((doc: any, i: number) => (
-                        // N-02: Use authenticated fetch (openKycDoc) instead of a plain <a href>.
-                        // Previously ?token=<jwt> was appended to the URL, leaking the admin token
-                        // into nginx logs and browser history. jwt.strategy.ts no longer reads
-                        // tokens from URL params (R-02 fix), so those links returned 401.
-                        <button
-                          key={i}
-                          type="button"
-                          onClick={() => openKycDoc(doc.storageKey)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1 bg-orange-50 hover:bg-orange-100 dark:bg-stone-800 dark:hover:bg-stone-700 text-orange-800 dark:text-orange-400 rounded-lg text-xs font-semibold border border-orange-200 dark:border-stone-700 transition"
-                        >
-                          <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                          {doc.documentType === 'PHOTOGRAPH'
-                            ? L('View Applicant Photograph', 'आवेदक फ़ोटो देखें')
-                            : L('View Credentials Document', 'प्रमाणपत्र दस्तावेज़ देखें')}{' '}
-                          ({doc.documentType || 'KYC'})
-                        </button>
-                      ))}
-                    </div>
-                  )}
+            kycList.map((app) => {
+              const docs = Array.isArray(app.kycDocuments) ? app.kycDocuments : [];
+              const imageDocs = docs.filter(
+                (d: any) => typeof d?.storageKey === 'string' && /\.(jpg|jpeg|png|webp)$/i.test(d.storageKey),
+              );
+              const defaultExplicit = imageDocs.find((d: any) => d?.documentType === 'PHOTOGRAPH')?.storageKey;
+              const selectedChoice = kycSelectedPhoto[app.id] ?? defaultExplicit ?? 'NONE';
+
+              return (
+                <div key={app.id} className="bg-stone-900 border border-stone-800 p-5 rounded-2xl flex flex-col sm:flex-row justify-between gap-4">
+                  <div className="flex-1">
+                    <h3 className="font-bold text-white text-base">{app.user.name} ({app.user.email})</h3>
+                    <p className="text-xs text-stone-400 mt-1">
+                      <strong>{L('Languages:', 'भाषाएँ:')}</strong> {app.languages.join(', ')}
+                    </p>
+                    <p className="text-xs text-stone-400">
+                      <strong>{L('Specialties:', 'विशेषज्ञताएँ:')}</strong> {app.specialties.join(', ')}
+                    </p>
+                    <p className="text-xs text-stone-300 mt-2 bg-stone-950 p-2.5 rounded-xl border border-stone-800">{app.bio}</p>
+                    {docs.length > 0 && (
+                      <div className="mt-3 space-y-3">
+                        <div className="flex flex-wrap gap-2">
+                          {docs.map((doc: any, i: number) => (
+                            // N-02: Use authenticated fetch (openKycDoc) instead of a plain <a href>.
+                            // Previously ?token=<jwt> was appended to the URL, leaking the admin token
+                            // into nginx logs and browser history. jwt.strategy.ts no longer reads
+                            // tokens from URL params (R-02 fix), so those links returned 401.
+                            <button
+                              key={i}
+                              type="button"
+                              onClick={() => openKycDoc(doc.storageKey)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1 bg-orange-50 hover:bg-orange-100 dark:bg-stone-800 dark:hover:bg-stone-700 text-orange-800 dark:text-orange-400 rounded-lg text-xs font-semibold border border-orange-200 dark:border-stone-700 transition"
+                            >
+                              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                              {doc.documentType === 'PHOTOGRAPH'
+                                ? L('View Applicant Photograph', 'आवेदक फ़ोटो देखें')
+                                : L('View Credentials Document', 'प्रमाणपत्र दस्तावेज़ देखें')}{' '}
+                              ({doc.documentType || 'KYC'})
+                            </button>
+                          ))}
+                        </div>
+                        {imageDocs.length > 0 && (
+                          <div className="p-3 rounded-xl bg-stone-950 border border-stone-800 space-y-2">
+                            <span className="text-[11px] font-bold text-amber-300 block">
+                              {L(
+                                'Verify & select public profile photo (choose only a clear portrait face, never ID cards):',
+                                'सार्वजनिक प्रोफ़ाइल फ़ोटो चुनें (केवल स्पष्ट चेहरा चुनें, पहचान पत्र कभी नहीं):',
+                              )}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-3">
+                              {imageDocs.map((doc: any) => {
+                                const isSelected = selectedChoice === doc.storageKey;
+                                return (
+                                  <button
+                                    key={doc.storageKey}
+                                    type="button"
+                                    onClick={() =>
+                                      setKycSelectedPhoto((prev) => ({ ...prev, [app.id]: doc.storageKey }))
+                                    }
+                                    className={`p-1.5 rounded-xl border text-left transition flex items-center gap-2 ${
+                                      isSelected
+                                        ? 'border-amber-400 bg-amber-950/40'
+                                        : 'border-stone-800 hover:border-stone-600'
+                                    }`}
+                                  >
+                                    <PanditAvatar
+                                      privateStorageKey={doc.storageKey}
+                                      privateEndpoint="kyc-document"
+                                      name={app.user.name}
+                                      alt={`${app.user.name} (${doc.documentType || 'KYC'})`}
+                                      className="w-12 h-12 rounded-lg shrink-0"
+                                      textClassName="text-xs font-bold"
+                                    />
+                                    <span className="text-[10px] font-semibold text-stone-300 pr-1">
+                                      {doc.documentType || 'KYC'}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                              <button
+                                type="button"
+                                onClick={() => setKycSelectedPhoto((prev) => ({ ...prev, [app.id]: 'NONE' }))}
+                                className={`px-3 py-2 rounded-xl border text-[11px] font-semibold transition ${
+                                  selectedChoice === 'NONE'
+                                    ? 'border-amber-400 bg-amber-950/40 text-amber-200'
+                                    : 'border-stone-800 text-stone-400 hover:text-white'
+                                }`}
+                              >
+                                {L('Keep Monogram (Do Not Publish ID)', 'मोनोग्राम रखें (ID प्रकाशित न करें)')}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex sm:flex-col gap-2 shrink-0 justify-center">
+                    <button
+                      onClick={() => handleKycDecision(app.id, 'APPROVED')}
+                      className="flex items-center gap-1.5 px-4 py-2 bg-green-700 hover:bg-green-600 text-white rounded-xl text-xs font-semibold"
+                    >
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" /> {L('Approve & Verify', 'स्वीकृत कर सत्यापित करें')}
+                    </button>
+                    <button
+                      onClick={() => handleKycDecision(app.id, 'REJECTED')}
+                      className="flex items-center gap-1.5 px-4 py-2 bg-red-700 hover:bg-red-600 text-white rounded-xl text-xs font-semibold"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" /> {L('Reject', 'अस्वीकृत करें')}
+                    </button>
+                  </div>
                 </div>
-                <div className="flex sm:flex-col gap-2 shrink-0 justify-center">
-                  <button
-                    onClick={() => handleKycDecision(app.id, 'APPROVED')}
-                    className="flex items-center gap-1.5 px-4 py-2 bg-green-700 hover:bg-green-600 text-white rounded-xl text-xs font-semibold"
-                  >
-                    <Check className="w-3.5 h-3.5" /> {L('Approve & Verify', 'स्वीकृत कर सत्यापित करें')}
-                  </button>
-                  <button
-                    onClick={() => handleKycDecision(app.id, 'REJECTED')}
-                    className="flex items-center gap-1.5 px-4 py-2 bg-red-700 hover:bg-red-600 text-white rounded-xl text-xs font-semibold"
-                  >
-                    <X className="w-3.5 h-3.5" /> {L('Reject', 'अस्वीकृत करें')}
-                  </button>
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       )}

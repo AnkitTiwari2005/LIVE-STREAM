@@ -1,4 +1,4 @@
-import { IsArray, IsNotEmpty, IsOptional, IsString, IsEnum, IsIn, Matches, ValidateNested, ArrayMaxSize, MaxLength } from 'class-validator';
+import { IsArray, IsBoolean, IsNotEmpty, IsOptional, IsString, IsEnum, IsIn, Matches, ValidateNested, ArrayMaxSize, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 import { KycStatus } from '@prisma/client';
@@ -70,6 +70,25 @@ export class ReviewKycDto {
   @IsOptional()
   @IsString()
   rejectionReason?: string;
+
+  @ApiProperty({
+    required: false,
+    description: 'Explicit KYC image storageKey selected by Admin to promote as public profile photo',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^kyc\/[A-Za-z0-9._-]{8,120}\.(jpg|jpeg|png|webp)$/i, {
+    message: 'approvedPhotoKey must reference a valid image in kyc storage',
+  })
+  approvedPhotoKey?: string;
+
+  @ApiProperty({
+    required: false,
+    description: 'When true, keeps profile monogram and skips promoting KYC photo automatically on approval',
+  })
+  @IsOptional()
+  @IsBoolean()
+  skipPhotoPromotion?: boolean;
 }
 
 export class RequestAvatarChangeDto {

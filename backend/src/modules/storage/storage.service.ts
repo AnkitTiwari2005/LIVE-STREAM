@@ -341,4 +341,37 @@ export class StorageService {
     if (expectedUserId && match[2] !== expectedUserId) return null;
     return match[1];
   }
+
+  /**
+   * Deletes orphaned files under `uploads/avatars/` whose `/uploads/avatars/...` public URL
+   * is no longer referenced by any user's active `avatarUrl`. Prevents leaked or superseded avatars
+   * from lingering on public disk.
+   */
+  async purgeUnreferencedPublicAvatars(activeAvatarUrls: Set<string>): Promise<number> {
+    const avatarsDir = path.join(this.uploadDir, 'avatars');
+    if (!fs.existsSync(avatarsDir)) return 0;
+
+    let deletedCount = 0;
+    const files = await fs.promises.readdir(avatarsDir).catch(() => [] as string[]);
+    for (const file of files) {
+      if (!/^[A-Za-z0-9_-]+_[0-9a-f]{32}\.(jpg|jpeg|png|webp)$/i.test(file)) {
+        continue;
+      }
+      const publicUrl = `/uploads/avatars/${file}`;
+      if (activeAvatarUrls.has(publicUrl)) {
+        continue;
+      }
+      const targetPath = path.resolve(avatarsDir, file);
+      if (targetPath.startsWith(avatarsDir + path.sep) && fs.existsSync(targetPath)) {
+        try {
+          await fs.promises.unlink(targetPath);
+          deletedCount++;
+          this.logger.log(`Purged unreferenced public avatar file: avatars/${file}`);
+        } catch (err: any) {
+          this.logger.warn(`Failed purging unreferenced avatar [${file}]: ${err?.message || err}`);
+        }
+      }
+    }
+    return deletedCount;
+  }
 }

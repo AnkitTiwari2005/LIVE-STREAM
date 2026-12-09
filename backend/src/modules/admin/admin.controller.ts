@@ -26,6 +26,7 @@ import {
   ToggleVerifiedBadgeDto,
   RecordPayoutDto,
   ReviewAvatarRequestDto,
+  PromoteKycPhotoDto,
 } from './dto/admin.dto';
 
 @ApiTags('Admin Panel')
@@ -348,11 +349,22 @@ export class AdminController {
   }
 
   @Post('pandits/sync-kyc-avatars')
-  @ApiOperation({ summary: 'Backfill missing Pandit profile photos from their approved KYC photographs' })
+  @ApiOperation({ summary: 'Backfill missing Pandit profile photos from explicit PHOTOGRAPH KYC entries' })
   async syncApprovedPanditAvatars(
     @CurrentUser('id') adminId: string,
     @CurrentUser('email') adminEmail: string,
   ) {
     return this.adminService.syncApprovedPanditAvatars(adminId, adminEmail);
+  }
+
+  @Post('pandits/:id/promote-kyc-photo')
+  @ApiOperation({ summary: 'Explicitly promote an Admin-verified KYC image file as a Pandit profile photo' })
+  async promotePanditKycPhoto(
+    @Param('id') profileId: string,
+    @CurrentUser('id') adminId: string,
+    @CurrentUser('email') adminEmail: string,
+    @Body() dto: PromoteKycPhotoDto,
+  ) {
+    return this.adminService.promotePanditKycPhoto(profileId, dto.storageKey, adminId, adminEmail);
   }
 }

@@ -19,7 +19,11 @@ import {
   StreamerEarningSource,
 } from '@prisma/client';
 import { resolveUniqueStreamerSlug } from '../../common/streamer-slug.util';
-import { resolveKycPhotographKey, shouldPopulateAvatarFromKyc } from '../../common/kyc-photo.util';
+import {
+  isOwnedKycImageKey,
+  resolveKycPhotographKey,
+  shouldPopulateAvatarFromKyc,
+} from '../../common/kyc-photo.util';
 import { StorageService } from '../storage/storage.service';
 import { MailerService } from '../notifications/mailer.service';
 import {
@@ -144,7 +148,30 @@ export class StreamersService {
 
     if (dto.decision === KycStatus.APPROVED) {
       let promotedAvatar: { storageKey: string; publicUrl: string } | null = null;
-      if (this.storageService && shouldPopulateAvatarFromKyc(profile.user?.avatarUrl)) {
+      const docs = Array.isArray(profile.kycDocuments) ? profile.kycDocuments : [];
+      if (dto.approvedPhotoKey) {
+        const cleanKey = dto.approvedPhotoKey.trim();
+        const matchesApplicantDoc =
+          isOwnedKycImageKey(cleanKey, profile.userId) &&
+          docs.some((d: any) => d?.storageKey === cleanKey);
+        if (!matchesApplicantDoc) {
+          throw new BadRequestException('Selected KYC photo key does not belong to this applicant');
+        }
+        if (this.storageService) {
+          promotedAvatar = await this.storageService.promotePrivateImageToPublicAvatar(
+            cleanKey,
+            'kyc',
+            profile.userId,
+          );
+          if (!promotedAvatar) {
+            throw new BadRequestException('Selected KYC photograph file was not found in storage');
+          }
+        }
+      } else if (
+        !dto.skipPhotoPromotion &&
+        this.storageService &&
+        shouldPopulateAvatarFromKyc(profile.user?.avatarUrl)
+      ) {
         const kycPhotoKey = resolveKycPhotographKey(profile.kycDocuments, profile.userId);
         if (kycPhotoKey) {
           try {

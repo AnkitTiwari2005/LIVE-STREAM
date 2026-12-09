@@ -60,8 +60,8 @@ async function main() {
           { documentType: 'AADHAAR', storageKey: idKey },
         ],
         uid,
-      ) === legacyPhotoKey,
-      'Disambiguates legacy 4-slot PAN_OR_CERTIFICATE image when companion Aadhaar/ID exists',
+      ) === null,
+      'Never auto-promotes ambiguous legacy PAN_OR_CERTIFICATE slot without explicit Admin verification',
     );
     ok(
       resolveKycPhotographKey(
@@ -410,40 +410,68 @@ async function main() {
       'syncApprovedPanditAvatars populates missing KYC avatars while preserving curated/custom avatars',
     );
 
-    // 7. Auto-backfill on boot (onModuleInit) is safe and populates missing legacy 4-slot PAN_OR_CERTIFICATE photos
+    // 7. Explicit Admin promotePanditKycPhoto (inspect-first legacy promotion) & startup orphan cleanup
     const legacyUid = 'u-legacy-4slot';
     const legacyKycKey = `kyc/${legacyUid}_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.png`;
     await storageService.saveFile(legacyKycKey, PNG_BYTES);
-    const bootUpdates: Array<{ userId: string; avatarUrl: string }> = [];
-    const bootPrisma: any = {
+    const leakedOrphanKey = `avatars/${legacyUid}_99999999999999999999999999999999.png`;
+    await storageService.saveFile(leakedOrphanKey, PNG_BYTES);
+    const orphanDiskPath = path.join(tmpRoot, 'uploads', leakedOrphanKey);
+    ok(fs.existsSync(orphanDiskPath), 'Unreferenced orphan avatar exists before onModuleInit cleanup');
+
+    const promotedUpdates: Array<{ userId: string; avatarUrl: string }> = [];
+    const legacyPrisma: any = {
       streamerProfile: {
-        findMany: async () => [
-          {
-            id: 'sp-boot-1',
-            userId: legacyUid,
-            kycStatus: KycStatus.APPROVED,
-            kycDocuments: [
-              { documentType: 'PAN_OR_CERTIFICATE', storageKey: legacyKycKey },
-              { documentType: 'AADHAAR', storageKey: `kyc/${legacyUid}_ffffffffffffffffffffffffffffffff.jpg` },
-            ],
-            user: { id: legacyUid, name: 'Legacy Four Slot', email: 'l@test.com', avatarUrl: null },
-          },
-        ],
+        findUnique: async () => ({
+          id: 'sp-legacy-1',
+          userId: legacyUid,
+          kycStatus: KycStatus.APPROVED,
+          kycDocuments: [
+            { documentType: 'PAN_OR_CERTIFICATE', storageKey: legacyKycKey },
+            { documentType: 'AADHAAR', storageKey: `kyc/${legacyUid}_ffffffffffffffffffffffffffffffff.jpg` },
+          ],
+          user: { id: legacyUid, name: 'Legacy Pandit', email: 'l@test.com', avatarUrl: null, deletedAt: null },
+        }),
       },
       user: {
-        updateMany: async ({ where, data }: any) => {
-          bootUpdates.push({ userId: where.id, avatarUrl: data.avatarUrl });
-          return { count: 1 };
+        findMany: async () => [],
+        update: async ({ where, data }: any) => {
+          promotedUpdates.push({ userId: where.id, avatarUrl: data.avatarUrl });
+          return { id: where.id, avatarUrl: data.avatarUrl };
         },
       },
-      auditLog: { create: async () => ({ id: 'audit-boot' }) },
+      auditLog: { create: async () => ({ id: 'audit-promote' }) },
+      $transaction: async (ops: any[]) => Promise.all(ops),
     };
-    const bootAdminSvc = new AdminService(bootPrisma, {} as any, {} as any, storageService);
-    await bootAdminSvc.onModuleInit();
-    ok(
-      bootUpdates.length === 1 && bootUpdates[0].avatarUrl.startsWith(`/uploads/avatars/${legacyUid}_`),
-      'onModuleInit auto-promotes approved 4-slot KYC photo without requiring manual click',
+    const legacyAdminSvc = new AdminService(legacyPrisma, {} as any, {} as any, storageService);
+    await legacyAdminSvc.onModuleInit();
+    ok(!fs.existsSync(orphanDiskPath), 'onModuleInit purges unreferenced orphaned avatar files on disk');
+    ok(promotedUpdates.length === 0, 'onModuleInit never auto-promotes unverified legacy PAN_OR_CERTIFICATE slots');
+
+    const promoteRes = await legacyAdminSvc.promotePanditKycPhoto(
+      'sp-legacy-1',
+      legacyKycKey,
+      'admin-1',
+      'admin@test.com',
     );
+    ok(
+      promotedUpdates.length === 1 &&
+        promoteRes.avatarUrl.startsWith(`/uploads/avatars/${legacyUid}_`),
+      'Admin promotePanditKycPhoto publishes verified KYC photo cleanly',
+    );
+
+    let foreignKeyBlocked = false;
+    try {
+      await legacyAdminSvc.promotePanditKycPhoto(
+        'sp-legacy-1',
+        `kyc/${legacyUid}_00000000000000000000000000000000.png`,
+        'admin-1',
+        'admin@test.com',
+      );
+    } catch {
+      foreignKeyBlocked = true;
+    }
+    ok(foreignKeyBlocked, 'promotePanditKycPhoto rejects storageKeys not present in profile.kycDocuments');
 
     console.log('--- ALL AVATAR APPROVAL & KYC PHOTO TESTS PASSED! ---');
   } finally {

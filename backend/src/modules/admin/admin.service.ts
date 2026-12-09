@@ -22,6 +22,7 @@ import { dbActivity } from '../../common/db-activity.coordinator';
 import { performAccountErasureTx, deleteKycFilesBestEffort } from '../../common/account-erasure.util';
 import {
   extractLocalAvatarStorageKey,
+  isOwnedKycImageKey,
   resolveKycPhotographKey,
   shouldPopulateAvatarFromKyc,
 } from '../../common/kyc-photo.util';
@@ -92,16 +93,23 @@ export class AdminService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    if (!this.storageService || !this.prisma?.streamerProfile?.findMany) return;
+    if (!this.storageService || !this.prisma?.user?.findMany) return;
     try {
-      const result = await this.syncApprovedPanditAvatarsInternal();
-      if (result.updated > 0) {
-        this.logger.log(
-          `Auto-synced ${result.updated} approved Pandit KYC profile photo(s) at startup (scanned: ${result.scanned}, skipped: ${result.skipped}).`,
-        );
+      const referencedUsers = await this.prisma.user.findMany({
+        where: { avatarUrl: { startsWith: '/uploads/avatars/' } },
+        select: { avatarUrl: true },
+      });
+      const activeUrls = new Set<string>(
+        referencedUsers
+          .map((u: any) => u?.avatarUrl)
+          .filter((url: unknown): url is string => typeof url === 'string' && url.length > 0),
+      );
+      const purged = await this.storageService.purgeUnreferencedPublicAvatars(activeUrls);
+      if (purged > 0) {
+        this.logger.log(`Cleaned up ${purged} unreferenced public avatar file(s) at startup.`);
       }
     } catch (err: any) {
-      this.logger.warn(`Startup KYC avatar backfill skipped: ${err?.message || err}`);
+      this.logger.warn(`Startup avatar orphan cleanup skipped: ${err?.message || err}`);
     }
   }
 
@@ -858,6 +866,14 @@ export class AdminService implements OnModuleInit {
       hasSpecialBadge: s.hasSpecialBadge,
       specialBadgeTitle: s.specialBadgeTitle || 'आचार्य रत्न',
       hasPendingAvatarRequest: pendingAvatarUserIds.has(s.userId),
+      kycDocuments: Array.isArray((s as any).kycDocuments)
+        ? (s as any).kycDocuments
+            .filter((d: any) => typeof d?.storageKey === 'string' && d.storageKey.startsWith(`kyc/${s.userId}_`))
+            .map((d: any) => ({
+              documentType: typeof d.documentType === 'string' ? d.documentType : 'KYC',
+              storageKey: d.storageKey,
+            }))
+        : [],
       followerCount: s._count?.followers ?? s.followerCount,
       totalStreams: streamCountMap.get(s.userId) || 0,
       createdAt: s.createdAt,
@@ -1714,6 +1730,84 @@ export class AdminService implements OnModuleInit {
     }
 
     return { message: 'Profile photo request rejected.' };
+  }
+
+  async promotePanditKycPhoto(
+    profileId: string,
+    storageKey: string,
+    adminId: string,
+    adminEmail: string,
+  ) {
+    if (!this.storageService) {
+      throw new ServiceUnavailableException('Storage service unavailable for KYC photo promotion');
+    }
+
+    const profile = await this.prisma.streamerProfile.findUnique({
+      where: { id: profileId },
+      include: {
+        user: { select: { id: true, name: true, email: true, avatarUrl: true, deletedAt: true } },
+      },
+    });
+    if (!profile || profile.user?.deletedAt) {
+      throw new NotFoundException('Approved Pandit profile not found');
+    }
+    if (profile.kycStatus !== KycStatus.APPROVED) {
+      throw new BadRequestException('Approve the Pandit KYC application before setting a profile photo');
+    }
+
+    const cleanKey = (storageKey || '').trim();
+    const docs = Array.isArray(profile.kycDocuments) ? profile.kycDocuments : [];
+    const belongsToProfile =
+      isOwnedKycImageKey(cleanKey, profile.userId) &&
+      docs.some((d: any) => d?.storageKey === cleanKey);
+    if (!belongsToProfile) {
+      throw new BadRequestException('Selected KYC image key does not belong to this Pandit profile');
+    }
+
+    const promoted = await this.storageService.promotePrivateImageToPublicAvatar(
+      cleanKey,
+      'kyc',
+      profile.userId,
+    );
+    if (!promoted) {
+      throw new BadRequestException('Selected KYC image file is no longer available on disk');
+    }
+
+    const previousLocalKey = extractLocalAvatarStorageKey(profile.user?.avatarUrl, profile.userId);
+    try {
+      await this.prisma.$transaction([
+        this.prisma.user.update({
+          where: { id: profile.userId },
+          data: { avatarUrl: promoted.publicUrl },
+        }),
+        this.prisma.auditLog.create({
+          data: {
+            actorId: adminId,
+            actorEmail: adminEmail,
+            action: 'ADMIN_PROMOTE_KYC_PHOTO',
+            targetResource: `StreamerProfile:${profileId}`,
+            details: {
+              userId: profile.userId,
+              sourceStorageKey: cleanKey,
+              newAvatarUrl: promoted.publicUrl,
+              previousAvatarUrl: profile.user?.avatarUrl ?? null,
+            },
+          },
+        }),
+      ]);
+    } catch (err) {
+      await this.storageService.deleteFile(promoted.storageKey).catch(() => {});
+      throw err;
+    }
+
+    if (previousLocalKey && previousLocalKey !== promoted.storageKey) {
+      await this.storageService.deleteFile(previousLocalKey).catch(() => {});
+    }
+
+    return {
+      message: 'Verified KYC photo set as Pandit profile picture.',
+      avatarUrl: promoted.publicUrl,
+    };
   }
 
   async syncApprovedPanditAvatars(adminId: string, adminEmail: string) {

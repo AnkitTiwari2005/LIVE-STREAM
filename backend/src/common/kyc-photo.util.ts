@@ -1,45 +1,27 @@
 const IMAGE_EXT_RE = /\.(jpg|jpeg|png|webp)$/i;
 const PROMOTABLE_LOCAL_AVATAR_RE = /^\/uploads\/(avatars\/([A-Za-z0-9_-]+)_[0-9a-f]{32}\.(jpg|jpeg|png|webp))$/i;
-const LEGACY_IDENTITY_DOC_TYPES = new Set([
-  'AADHAAR',
-  'PAN_CARD',
-  'PASSPORT',
-  'DEGREE_CERTIFICATE',
-]);
 
 /**
- * Resolves the applicant's own portrait photograph storage key from `StreamerProfile.kycDocuments`.
- * Supports the explicit `'PHOTOGRAPH'` slot and safely disambiguates legacy 4-slot applications
- * where the photograph slot shared `'PAN_OR_CERTIFICATE'` alongside an identity/degree document.
+ * Checks whether a KYC document storageKey is a valid image belonging to the given userId.
+ */
+export function isOwnedKycImageKey(rawKey: unknown, userId: string): rawKey is string {
+  if (typeof rawKey !== 'string' || !userId) return false;
+  return rawKey.startsWith(`kyc/${userId}_`) && IMAGE_EXT_RE.test(rawKey);
+}
+
+/**
+ * Automatically resolves ONLY an explicit `'PHOTOGRAPH'` slot from `StreamerProfile.kycDocuments`.
+ * Legacy ambiguous slots (`PAN_OR_CERTIFICATE`, `AADHAAR`, etc.) are NEVER auto-promoted publicly
+ * so government ID documents can never be exposed as profile avatars without explicit Admin inspection.
  */
 export function resolveKycPhotographKey(kycDocuments: any, userId: string): string | null {
   if (!kycDocuments || !userId) return null;
   const docs = Array.isArray(kycDocuments) ? kycDocuments : [kycDocuments];
-  const expectedPrefix = `kyc/${userId}_`;
-
-  const isOwnedImageKey = (rawKey: unknown): rawKey is string =>
-    typeof rawKey === 'string' &&
-    rawKey.startsWith(expectedPrefix) &&
-    IMAGE_EXT_RE.test(rawKey);
 
   const explicitPhoto = docs.find(
-    (d) => d?.documentType === 'PHOTOGRAPH' && isOwnedImageKey(d?.storageKey),
+    (d) => d?.documentType === 'PHOTOGRAPH' && isOwnedKycImageKey(d?.storageKey, userId),
   );
-  if (explicitPhoto) {
-    return explicitPhoto.storageKey;
-  }
-
-  const hasCompanionIdentityOrDegreeDoc = docs.some((d) =>
-    LEGACY_IDENTITY_DOC_TYPES.has(d?.documentType),
-  );
-  if (!hasCompanionIdentityOrDegreeDoc) {
-    return null;
-  }
-
-  const legacyPhoto = docs.find(
-    (d) => d?.documentType === 'PAN_OR_CERTIFICATE' && isOwnedImageKey(d?.storageKey),
-  );
-  return legacyPhoto ? legacyPhoto.storageKey : null;
+  return explicitPhoto ? explicitPhoto.storageKey : null;
 }
 
 /**

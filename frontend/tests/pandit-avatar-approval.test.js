@@ -51,9 +51,10 @@ function run() {
   }
   console.log('PASS zero generic pandit-rohit-tiwari.webp fallbacks across frontend/src');
 
-  // 2. PanditAvatar component exists with monogram fallback & private pending-avatar loader
+  // 2. PanditAvatar component exists with monogram fallback & private pending-avatar/kyc-document loader
   const avatarComp = readSrc('components/PanditAvatar.tsx');
   assert(avatarComp.includes('/storage/pending-avatar?key='), 'PanditAvatar supports private staged preview blob loading');
+  assert(avatarComp.includes("'kyc-document'"), 'PanditAvatar supports authenticated Admin kyc-document preview');
   assert(avatarComp.includes('URL.revokeObjectURL'), 'PanditAvatar cleans up object URLs on unmount');
   assert(avatarComp.includes('aria-hidden="true"'), 'PanditAvatar SVGs carry aria-hidden="true"');
   console.log('PASS PanditAvatar neutral monogram and private preview implementation verified');
@@ -87,6 +88,7 @@ function run() {
   assert(adminI18n.includes("'avatarRequests'"), 'AdminTabKey includes avatarRequests');
   assert(adminPage.includes('/admin/avatar-requests'), 'Admin page queries and moderates /admin/avatar-requests');
   assert(adminPage.includes('/admin/pandits/sync-kyc-avatars'), 'Admin page exposes KYC photo backfill action');
+  assert(adminPage.includes('promote-kyc-photo'), 'Admin page lets Admin visually inspect and publish verified KYC photo');
   assert(adminPage.includes('<PanditAvatar'), 'Admin page renders PanditAvatar across Pandits & Ledger');
   console.log('PASS Admin Console photo approval queue and backfill UI verified');
 

@@ -196,3 +196,15 @@ export class ReviewAvatarRequestDto {
   rejectionReason?: string;
 }
 
+export class PromoteKycPhotoDto {
+  @ApiProperty({
+    example: 'kyc/userId_0123456789abcdef0123456789abcdef.jpg',
+    description: 'Verified portrait KYC image storageKey explicitly selected by Admin',
+  })
+  @IsString()
+  @Matches(/^kyc\/[A-Za-z0-9_-]+_[0-9a-f]{32}\.(jpg|jpeg|png|webp)$/i, {
+    message: 'storageKey must reference a valid image in kyc storage',
+  })
+  storageKey: string;
+}
+
