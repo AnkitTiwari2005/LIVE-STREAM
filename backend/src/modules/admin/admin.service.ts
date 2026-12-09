@@ -1,6 +1,6 @@
 import { finalizeStreamRecord } from '../../common/stream-lifecycle';
 import { calculateCoinEarningsBreakdown } from '../../common/config/economy.constants';
-import { Injectable, NotFoundException, BadRequestException, ForbiddenException, ConflictException, ServiceUnavailableException, Inject, Optional, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, ConflictException, ServiceUnavailableException, Inject, Optional, Logger, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import {
   UserStatus,
@@ -78,7 +78,7 @@ function buildCreatedAtRange(from?: string, to?: string) {
 }
 
 @Injectable()
-export class AdminService {
+export class AdminService implements OnModuleInit {
   private readonly logger = new Logger(AdminService.name);
   private categoriesCache: { data: any[]; expiresAt: number } | null = null;
 
@@ -90,6 +90,20 @@ export class AdminService {
     @Optional() private readonly storageService?: StorageService,
     @Optional() private readonly mailerService?: MailerService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    if (!this.storageService || !this.prisma?.streamerProfile?.findMany) return;
+    try {
+      const result = await this.syncApprovedPanditAvatarsInternal();
+      if (result.updated > 0) {
+        this.logger.log(
+          `Auto-synced ${result.updated} approved Pandit KYC profile photo(s) at startup (scanned: ${result.scanned}, skipped: ${result.skipped}).`,
+        );
+      }
+    } catch (err: any) {
+      this.logger.warn(`Startup KYC avatar backfill skipped: ${err?.message || err}`);
+    }
+  }
 
   async getDashboardOverview() {
     const [
@@ -1706,6 +1720,21 @@ export class AdminService {
     if (!this.storageService) {
       throw new ServiceUnavailableException('Storage service unavailable for KYC photo sync');
     }
+    return this.syncApprovedPanditAvatarsInternal({
+      actorId: adminId,
+      actorEmail: adminEmail,
+      action: 'ADMIN_SYNC_KYC_AVATARS',
+    });
+  }
+
+  private async syncApprovedPanditAvatarsInternal(auditActor?: {
+    actorId: string;
+    actorEmail: string;
+    action: string;
+  }) {
+    if (!this.storageService) {
+      return { scanned: 0, updated: 0, skipped: 0, updatedUsers: [] as Array<{ userId: string; name: string; avatarUrl: string }> };
+    }
 
     const approvedProfiles = await this.prisma.streamerProfile.findMany({
       where: {
@@ -1749,15 +1778,38 @@ export class AdminService {
       }
 
       if (!promoted) {
+        this.logger.warn(
+          `KYC photograph [${kycPhotoKey}] not found on disk during avatar sync for [${profile.user?.email || profile.userId}]`,
+        );
         skipped++;
         continue;
       }
 
       try {
-        await this.prisma.user.update({
-          where: { id: profile.userId },
-          data: { avatarUrl: promoted.publicUrl },
-        });
+        let didUpdate = false;
+        if (typeof (this.prisma.user as any)?.updateMany === 'function') {
+          const cas = await this.prisma.user.updateMany({
+            where: {
+              id: profile.userId,
+              avatarUrl: profile.user?.avatarUrl ?? null,
+            },
+            data: { avatarUrl: promoted.publicUrl },
+          });
+          didUpdate = (cas?.count ?? 0) > 0;
+        } else {
+          await this.prisma.user.update({
+            where: { id: profile.userId },
+            data: { avatarUrl: promoted.publicUrl },
+          });
+          didUpdate = true;
+        }
+
+        if (!didUpdate) {
+          await this.storageService.deleteFile(promoted.storageKey).catch(() => {});
+          skipped++;
+          continue;
+        }
+
         updated++;
         updatedUsers.push({
           userId: profile.userId,
@@ -1773,19 +1825,23 @@ export class AdminService {
       }
     }
 
-    await this.prisma.auditLog.create({
-      data: {
-        actorId: adminId,
-        actorEmail: adminEmail,
-        action: 'ADMIN_SYNC_KYC_AVATARS',
-        targetResource: 'StreamerProfile:BatchSync',
-        details: {
-          scanned: approvedProfiles.length,
-          updated,
-          skipped,
-        },
-      },
-    });
+    if (auditActor || updated > 0) {
+      await this.prisma.auditLog
+        .create({
+          data: {
+            actorId: auditActor?.actorId || 'system-startup',
+            actorEmail: auditActor?.actorEmail || 'system@paramdarshan.com',
+            action: auditActor?.action || 'SYSTEM_AUTO_SYNC_KYC_AVATARS',
+            targetResource: 'StreamerProfile:BatchSync',
+            details: {
+              scanned: approvedProfiles.length,
+              updated,
+              skipped,
+            },
+          },
+        })
+        .catch(() => {});
+    }
 
     return {
       scanned: approvedProfiles.length,

@@ -410,6 +410,41 @@ async function main() {
       'syncApprovedPanditAvatars populates missing KYC avatars while preserving curated/custom avatars',
     );
 
+    // 7. Auto-backfill on boot (onModuleInit) is safe and populates missing legacy 4-slot PAN_OR_CERTIFICATE photos
+    const legacyUid = 'u-legacy-4slot';
+    const legacyKycKey = `kyc/${legacyUid}_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.png`;
+    await storageService.saveFile(legacyKycKey, PNG_BYTES);
+    const bootUpdates: Array<{ userId: string; avatarUrl: string }> = [];
+    const bootPrisma: any = {
+      streamerProfile: {
+        findMany: async () => [
+          {
+            id: 'sp-boot-1',
+            userId: legacyUid,
+            kycStatus: KycStatus.APPROVED,
+            kycDocuments: [
+              { documentType: 'PAN_OR_CERTIFICATE', storageKey: legacyKycKey },
+              { documentType: 'AADHAAR', storageKey: `kyc/${legacyUid}_ffffffffffffffffffffffffffffffff.jpg` },
+            ],
+            user: { id: legacyUid, name: 'Legacy Four Slot', email: 'l@test.com', avatarUrl: null },
+          },
+        ],
+      },
+      user: {
+        updateMany: async ({ where, data }: any) => {
+          bootUpdates.push({ userId: where.id, avatarUrl: data.avatarUrl });
+          return { count: 1 };
+        },
+      },
+      auditLog: { create: async () => ({ id: 'audit-boot' }) },
+    };
+    const bootAdminSvc = new AdminService(bootPrisma, {} as any, {} as any, storageService);
+    await bootAdminSvc.onModuleInit();
+    ok(
+      bootUpdates.length === 1 && bootUpdates[0].avatarUrl.startsWith(`/uploads/avatars/${legacyUid}_`),
+      'onModuleInit auto-promotes approved 4-slot KYC photo without requiring manual click',
+    );
+
     console.log('--- ALL AVATAR APPROVAL & KYC PHOTO TESTS PASSED! ---');
   } finally {
     if (prevStorageRoot === undefined) {
