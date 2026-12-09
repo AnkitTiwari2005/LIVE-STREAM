@@ -5,12 +5,13 @@ import { Logger } from '@nestjs/common';
 export interface StorageDirs {
   uploadDir: string;
   privateKycDir: string;
+  privatePendingAvatarDir: string;
 }
 
 const HOSTINGER_HBUILDS_RE = /^(.*?)[\\/]hbuilds[\\/](?:versions|current)(?:[\\/]|$)/;
 
 /**
- * Resolves upload & private KYC directories outside ephemeral per-build folders on Hostinger
+ * Resolves upload, private KYC, and private pending-avatar directories outside ephemeral per-build folders on Hostinger
  * (`.../domains/<domain>/hbuilds/versions/<uuid>/nodejs` -> `.../domains/<domain>/persistent-storage`),
  * while preserving Docker volume paths (`/app/public/uploads`, `/app/storage/kyc`) and STORAGE_ROOT overrides.
  */
@@ -24,6 +25,7 @@ export function resolveStorageDirs(
     return {
       uploadDir: path.join(resolvedRoot, 'uploads'),
       privateKycDir: path.join(resolvedRoot, 'kyc'),
+      privatePendingAvatarDir: path.join(resolvedRoot, 'avatar-pending'),
     };
   }
 
@@ -33,12 +35,14 @@ export function resolveStorageDirs(
     return {
       uploadDir: path.join(persistentRoot, 'uploads'),
       privateKycDir: path.join(persistentRoot, 'kyc'),
+      privatePendingAvatarDir: path.join(persistentRoot, 'avatar-pending'),
     };
   }
 
   return {
     uploadDir: path.join(cwd, 'public', 'uploads'),
     privateKycDir: path.join(cwd, 'storage', 'kyc'),
+    privatePendingAvatarDir: path.join(cwd, 'storage', 'avatar-pending'),
   };
 }
 

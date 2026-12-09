@@ -39,12 +39,17 @@ import {
   ArrowUpRight,
   CreditCard,
   Wallet,
+  Camera,
+  ArrowRight,
+  Clock,
+  CheckCircle2,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { hasClientSession, purgeClientSession } from '@/lib/auth-session';
 import { useToast } from '@/components/Toast';
 import { DiyaIcon, VerifiedPanditBadge } from '@/components/icons/SpiritualIcons';
 import { SpecialPanditBadge } from '@/components/SpecialPanditBadge';
+import { PanditAvatar } from '@/components/PanditAvatar';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useLang } from '@/lib/i18n/context';
 import {
@@ -80,6 +85,12 @@ export default function AdminConsolePage() {
   } | null>(null);
   const [updatingPanditId, setUpdatingPanditId] = useState<string | null>(null);
   const [kycList, setKycList] = useState<any[]>([]);
+  const [avatarRequests, setAvatarRequests] = useState<any[]>([]);
+  const [pendingAvatarCount, setPendingAvatarCount] = useState(0);
+  const [avatarRequestFilter, setAvatarRequestFilter] = useState<'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL'>('PENDING');
+  const [loadingAvatarRequests, setLoadingAvatarRequests] = useState(false);
+  const [reviewingAvatarId, setReviewingAvatarId] = useState<string | null>(null);
+  const [syncingKycAvatars, setSyncingKycAvatars] = useState(false);
   const [liveStreams, setLiveStreams] = useState<any[]>([]);
   const [reports, setReports] = useState<any[]>([]);
   const [wordFilters, setWordFilters] = useState<any[]>([]);
@@ -206,6 +217,11 @@ export default function AdminConsolePage() {
   // M-01: Inline rejection modal — replaces window.prompt() which is blocked in some
   // browsers and leaks the admin URL in some CSP configurations.
   const [rejectModal, setRejectModal] = useState<{ profileId: string; reason: string } | null>(null);
+  const [avatarRejectModal, setAvatarRejectModal] = useState<{
+    requestId: string;
+    panditName: string;
+    reason: string;
+  } | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     type: 'endStream' | 'deleteWord' | 'deleteCategory' | 'approveDeletion' | 'rejectDeletion';
     id: string;
@@ -373,6 +389,14 @@ export default function AdminConsolePage() {
       const kycRes = await fetch(`${apiUrl}/streamers/admin/applications`, authFetchOpts);
       if (kycRes.ok) setKycList(await kycRes.json());
 
+      // 2.5. Pandit Profile Photo Approval Queue
+      const avatarReqRes = await fetch(`${apiUrl}/admin/avatar-requests?status=${avatarRequestFilter}`, authFetchOpts);
+      if (avatarReqRes.ok) {
+        const avatarData = await avatarReqRes.json();
+        setAvatarRequests(avatarData.requests || []);
+        setPendingAvatarCount(avatarData.pendingCount ?? 0);
+      }
+
       // 3. Live Streams
       const streamsRes = await fetch(`${apiUrl}/admin/streams/live`, authFetchOpts);
       if (streamsRes.ok) setLiveStreams(await streamsRes.json());
@@ -429,8 +453,23 @@ export default function AdminConsolePage() {
       fetchDeletionRequests();
     } else if (activeTab === 'categories') {
       fetchCategories();
+    } else if (activeTab === 'avatarRequests') {
+      fetchAvatarRequests(avatarRequestFilter);
     }
   }, [activeTab]);
+
+  const fetchAvatarRequests = async (status = avatarRequestFilter) => {
+    setLoadingAvatarRequests(true);
+    try {
+      const data = await apiFetch<any>(`/admin/avatar-requests?status=${encodeURIComponent(status)}`);
+      setAvatarRequests(data?.requests || []);
+      setPendingAvatarCount(data?.pendingCount ?? 0);
+    } catch (err) {
+      console.error('Failed to load avatar requests:', err);
+    } finally {
+      setLoadingAvatarRequests(false);
+    }
+  };
 
   const fetchCategories = async () => {
     try {
@@ -888,6 +927,50 @@ export default function AdminConsolePage() {
     }
   };
 
+  const submitAvatarDecision = async (
+    requestId: string,
+    decision: 'APPROVED' | 'REJECTED',
+    rejectionReason?: string,
+  ) => {
+    setReviewingAvatarId(requestId);
+    try {
+      await apiFetch(`/admin/avatar-requests/${requestId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision, rejectionReason }),
+      });
+      toast.success(
+        decision === 'APPROVED'
+          ? L('Pandit profile photo approved and published.', 'पंडित प्रोफ़ाइल फ़ोटो स्वीकृत होकर लाइव हो गई।')
+          : L('Profile photo request declined.', 'प्रोफ़ाइल फ़ोटो अनुरोध अस्वीकार कर दिया गया।'),
+      );
+      await Promise.all([fetchAvatarRequests(avatarRequestFilter), loadAdminData()]);
+    } catch (err: any) {
+      toast.error(err.message || L('Failed to process photo request.', 'फ़ोटो अनुरोध संसाधित नहीं हो सका।'));
+    } finally {
+      setReviewingAvatarId(null);
+    }
+  };
+
+  const handleSyncKycAvatars = async () => {
+    if (syncingKycAvatars) return;
+    setSyncingKycAvatars(true);
+    try {
+      const res = await apiFetch<any>('/admin/pandits/sync-kyc-avatars', {
+        method: 'POST',
+      });
+      toast.success(
+        lang === 'hi'
+          ? `${res.updated ?? 0} पंडित फ़ोटो KYC से सिंक हुए (${res.skipped ?? 0} छोड़े गए)`
+          : `Synced ${res.updated ?? 0} Pandit photo(s) from KYC (${res.skipped ?? 0} skipped).`,
+      );
+      await loadAdminData();
+    } catch (err: any) {
+      toast.error(err.message || L('Failed to sync KYC photos.', 'KYC फ़ोटो सिंक नहीं हो सके।'));
+    } finally {
+      setSyncingKycAvatars(false);
+    }
+  };
+
   const handleForceEndStream = (streamId: string) => {
     setConfirmAction({ type: 'endStream', id: streamId });
   };
@@ -1049,6 +1132,56 @@ export default function AdminConsolePage() {
         </div>
       )}
 
+      {/* Inline Photo Change Rejection Reason Modal */}
+      {avatarRejectModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm px-4">
+          <div className="w-full max-w-md bg-stone-900 border border-gold/25 rounded-2xl shadow-2xl p-6 space-y-4">
+            <h3 className="text-lg font-bold text-white flex items-center gap-2">
+              <X className="w-5 h-5 text-red-400" aria-hidden="true" />
+              <span>{L('Decline Profile Photo Request', 'प्रोफ़ाइल फ़ोटो अनुरोध अस्वीकार करें')}</span>
+            </h3>
+            <p className="text-sm text-stone-400">
+              {L(
+                `Provide a brief note for ${avatarRejectModal.panditName}. Their existing live photo will remain unchanged.`,
+                `${avatarRejectModal.panditName} के लिए स्पष्ट टिप्पणी लिखें। उनकी वर्तमान लाइव फ़ोटो अपरिवर्तित रहेगी।`,
+              )}
+            </p>
+            <textarea
+              className="w-full bg-stone-800 border border-stone-700 rounded-xl px-4 py-3 text-sm text-white placeholder-stone-500 focus:outline-none focus:border-gold/50 resize-none"
+              rows={3}
+              autoFocus
+              value={avatarRejectModal.reason}
+              onChange={(e) => setAvatarRejectModal({ ...avatarRejectModal, reason: e.target.value })}
+              placeholder={L('e.g. Please upload a clear front-facing portrait photo.', 'जैसे: कृपया स्पष्ट सामने देखती हुई पोर्ट्रेट फ़ोटो अपलोड करें।')}
+            />
+            <div className="flex gap-3 justify-end">
+              <button
+                type="button"
+                onClick={() => setAvatarRejectModal(null)}
+                className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 text-sm font-semibold transition"
+              >
+                {L('Cancel', 'रद्द करें')}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { requestId, reason } = avatarRejectModal;
+                  setAvatarRejectModal(null);
+                  await submitAvatarDecision(
+                    requestId,
+                    'REJECTED',
+                    reason || L('Please upload a clearer solo portrait photo.', 'कृपया अधिक स्पष्ट पोर्ट्रेट फ़ोटो अपलोड करें।'),
+                  );
+                }}
+                className="px-4 py-2 rounded-xl bg-red-700 hover:bg-red-600 text-white text-sm font-bold transition"
+              >
+                {L('Confirm Decline', 'अस्वीकृति की पुष्टि करें')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Special Badge Customization & Award Modal */}
       {editingSpecialBadge && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
@@ -1204,6 +1337,7 @@ export default function AdminConsolePage() {
         {[
           { key: 'kpi', label: L('Overview Metrics', 'मुख्य आँकड़े') },
           { key: 'pandits', label: `${L('Vedic Pandits', 'वैदिक पंडित')} (${panditsList.length})` },
+          { key: 'avatarRequests', label: `${L('Photo Approvals', 'फ़ोटो अनुमोदन')} (${pendingAvatarCount})` },
           { key: 'categories', label: `${L('Stream Categories', 'प्रसारण श्रेणियाँ')} (${categoriesList.length})` },
           { key: 'bookings', label: `${L('Dakshina Offerings', 'दक्षिणा अर्पण')} (${bookingsTotal || bookingsList.length})` },
           { key: 'dakshina', label: L('Dakshina Ledger', 'दक्षिणा बही') },
@@ -1239,7 +1373,7 @@ export default function AdminConsolePage() {
 
       {/* Tab 1: KPI Overview */}
       {activeTab === 'kpi' && stats && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-4">
           <div className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-4 rounded-2xl shadow-sm dark:shadow-none">
             <span className="text-[11px] text-stone-600 dark:text-stone-400 uppercase font-semibold block">
               {L('Total Users', 'कुल उपयोगकर्ता')}
@@ -1271,6 +1405,14 @@ export default function AdminConsolePage() {
             <span className="text-2xl font-extrabold text-stone-900 dark:text-white mt-1 block">{stats.pendingKyc}</span>
           </div>
           <div className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-4 rounded-2xl shadow-sm dark:shadow-none">
+            <span className="text-[11px] text-amber-700 dark:text-amber-300 uppercase font-semibold block">
+              {L('Photo Approvals', 'फ़ोटो अनुमोदन')}
+            </span>
+            <span className="text-2xl font-extrabold text-stone-900 dark:text-white mt-1 block">
+              {stats.pendingAvatarRequests ?? pendingAvatarCount}
+            </span>
+          </div>
+          <div className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-4 rounded-2xl shadow-sm dark:shadow-none">
             <span className="text-[11px] text-rose-700 dark:text-rose-400 uppercase font-semibold block">
               {L('Open Reports', 'खुली रिपोर्ट')}
             </span>
@@ -1282,6 +1424,25 @@ export default function AdminConsolePage() {
       {/* Tab: Vedic Pandits Directory & Special Badges */}
       {activeTab === 'pandits' && (
         <div className="space-y-6">
+          {pendingAvatarCount > 0 && (
+            <div className="p-4 rounded-2xl bg-amber-950/60 border border-amber-500/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 text-xs text-amber-100">
+                <Camera className="w-5 h-5 text-amber-400 shrink-0" aria-hidden="true" />
+                <span>
+                  {lang === 'hi'
+                    ? `${pendingAvatarCount} पंडित प्रोफ़ाइल फ़ोटो परिवर्तन अनुरोध समीक्षा के लिए लंबित हैं।`
+                    : `${pendingAvatarCount} Pandit profile photo update request(s) awaiting moderation review.`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('avatarRequests')}
+                className="px-4 py-1.5 rounded-xl bg-gold hover:bg-gold-deep text-obsidian font-bold text-xs transition shrink-0"
+              >
+                {L('Review Photo Requests', 'फ़ोटो अनुरोध देखें')}
+              </button>
+            </div>
+          )}
           {/* Summary metrics for Pandits */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-4 rounded-2xl shadow-sm">
@@ -1328,7 +1489,7 @@ export default function AdminConsolePage() {
                 className="w-full pl-9 pr-4 py-2 bg-stone-950 border border-stone-800 rounded-xl text-xs text-white placeholder-stone-500 focus:outline-none focus:border-gold/40"
               />
             </div>
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <div className="flex flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar">
               {(['all', 'special', 'verified'] as const).map((filter) => (
                 <button
                   key={filter}
@@ -1346,6 +1507,15 @@ export default function AdminConsolePage() {
                     : `${L('Verified', 'सत्यापित')} (${panditsList.filter((p) => p.isVerifiedBadge).length})`}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={handleSyncKycAvatars}
+                disabled={syncingKycAvatars}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-950/60 hover:bg-amber-900/60 text-amber-200 border border-amber-600/40 transition whitespace-nowrap inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingKycAvatars ? 'animate-spin' : ''}`} aria-hidden="true" />
+                <span>{syncingKycAvatars ? L('Syncing Photos...', 'फ़ोटो सिंक हो रही हैं...') : L('Sync Missing KYC Photos', 'लंबित KYC फ़ोटो सिंक करें')}</span>
+              </button>
             </div>
           </div>
 
@@ -1370,16 +1540,13 @@ export default function AdminConsolePage() {
                   className="bg-stone-900 border border-stone-800 hover:border-gold/30 p-5 rounded-2xl transition shadow-lg flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5"
                 >
                   <div className="flex items-start gap-4 flex-1 min-w-0">
-                    <div className="relative w-14 h-14 rounded-2xl overflow-hidden bg-stone-950 border border-gold/30 shrink-0 shadow-md">
-                      <img
-                        src={pandit.avatarUrl || '/images/pandits/pandit-rohit-tiwari.webp'}
-                        alt={pandit.name}
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = '/images/pandits/pandit-rohit-tiwari.webp';
-                        }}
-                      />
-                    </div>
+                    <PanditAvatar
+                      src={pandit.avatarUrl}
+                      name={pandit.name}
+                      alt={pandit.name}
+                      className="w-14 h-14 rounded-2xl border border-gold/30 shrink-0 shadow-md"
+                      textClassName="text-base font-bold"
+                    />
                     <div className="space-y-1.5 min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h4 className="font-serif font-bold text-white text-base">
@@ -1392,6 +1559,15 @@ export default function AdminConsolePage() {
                         )}
                         {pandit.hasSpecialBadge && (
                           <SpecialPanditBadge title={pandit.specialBadgeTitle} size="sm" />
+                        )}
+                        {pandit.hasPendingAvatarRequest && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('avatarRequests')}
+                            className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition"
+                          >
+                            {L('Photo Review Pending', 'फ़ोटो समीक्षा लंबित')}
+                          </button>
                         )}
                         {pandit.status === 'DELETION_REQUESTED' && (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950/70 text-amber-300 border border-amber-500/40">
@@ -2015,16 +2191,12 @@ export default function AdminConsolePage() {
                         className="p-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 text-xs"
                       >
                         <div className="flex items-center gap-3.5">
-                          <div className="w-11 h-11 rounded-xl overflow-hidden bg-stone-950 border border-gold/30 shrink-0">
-                            <img
-                              src={p.panditAvatarUrl || '/images/pandits/pandit-rohit-tiwari.webp'}
-                              alt={p.panditName}
-                              className="w-full h-full object-cover"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = '/images/pandits/pandit-rohit-tiwari.webp';
-                              }}
-                            />
-                          </div>
+                          <PanditAvatar
+                            src={p.panditAvatarUrl}
+                            name={p.panditName}
+                            alt={p.panditName}
+                            className="w-11 h-11 rounded-xl border border-gold/30 shrink-0"
+                          />
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-bold text-white text-sm font-serif">{p.panditName}</span>
@@ -2901,6 +3073,175 @@ export default function AdminConsolePage() {
         </div>
       )}
 
+      {/* Tab: Pandit Profile Photo Change Approvals */}
+      {activeTab === 'avatarRequests' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-stone-900/60 p-4 rounded-2xl border border-stone-800">
+            <div>
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <Camera className="w-4 h-4 text-gold" aria-hidden="true" />
+                <span>{L('Pandit Profile Photo Moderation', 'पंडित प्रोफ़ाइल फ़ोटो समीक्षा')}</span>
+              </h2>
+              <p className="text-[11px] text-stone-400 mt-0.5">
+                {L(
+                  'Uploaded Pandit photos stay private until you approve them. Existing live photos stay active if declined.',
+                  'अपलोड की गई पंडित फ़ोटो आपके अनुमोदन तक निजी रहती हैं। अस्वीकार करने पर वर्तमान लाइव फ़ोटो बनी रहती है।',
+                )}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {(['PENDING', 'APPROVED', 'REJECTED', 'ALL'] as const).map((statusFilter) => (
+                <button
+                  key={statusFilter}
+                  type="button"
+                  onClick={() => {
+                    setAvatarRequestFilter(statusFilter);
+                    fetchAvatarRequests(statusFilter);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap ${
+                    avatarRequestFilter === statusFilter
+                      ? 'bg-gold text-obsidian font-bold shadow'
+                      : 'bg-stone-950 text-stone-400 hover:text-white border border-stone-800'
+                  }`}
+                >
+                  {translateAdminToken(statusFilter, lang)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {loadingAvatarRequests ? (
+            <div className="py-12 text-center text-stone-400 text-xs">
+              {L('Loading photo requests...', 'फ़ोटो अनुरोध लोड हो रहे हैं...')}
+            </div>
+          ) : avatarRequests.length === 0 ? (
+            <div className="p-8 rounded-2xl bg-stone-900/60 border border-stone-800 text-center text-stone-400 text-sm">
+              {L('No profile photo requests match this filter.', 'इस फ़िल्टर में कोई प्रोफ़ाइल फ़ोटो अनुरोध नहीं मिला।')}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {avatarRequests.map((req) => {
+                const panditName = req.user?.name || L('Pandit Ji', 'पंडित जी');
+                const profileSlug = req.user?.streamerProfile?.slug || req.user?.id;
+                const busy = reviewingAvatarId === req.id;
+
+                return (
+                  <div
+                    key={req.id}
+                    className="bg-stone-900 border border-stone-800 hover:border-gold/30 p-5 rounded-2xl transition shadow-lg flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5"
+                  >
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 flex-1 min-w-0">
+                      <div className="flex items-center gap-3 shrink-0 bg-stone-950 p-3 rounded-2xl border border-stone-800">
+                        <div className="text-center space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 block">
+                            {L('Current', 'वर्तमान')}
+                          </span>
+                          <PanditAvatar
+                            src={req.user?.avatarUrl}
+                            name={panditName}
+                            alt={panditName}
+                            className="w-16 h-16 rounded-xl border border-stone-700"
+                            textClassName="text-base font-bold"
+                          />
+                        </div>
+                        <ArrowRight className="w-4 h-4 text-gold shrink-0" aria-hidden="true" />
+                        <div className="text-center space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 block">
+                            {L('New Photo', 'नई फ़ोटो')}
+                          </span>
+                          <PanditAvatar
+                            privateStorageKey={req.status === 'PENDING' ? req.storageKey : null}
+                            src={req.status !== 'PENDING' ? req.avatarUrl : null}
+                            name={panditName}
+                            alt={`${panditName} ${L('New Photo', 'नई फ़ोटो')}`}
+                            className="w-16 h-16 rounded-xl border-2 border-amber-500/60 shadow-md"
+                            textClassName="text-base font-bold"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-serif font-bold text-white text-base">{panditName}</h3>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              req.status === 'PENDING'
+                                ? 'bg-amber-950/70 text-amber-300 border-amber-500/40'
+                                : req.status === 'APPROVED'
+                                  ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40'
+                                  : 'bg-red-950/70 text-red-300 border-red-500/40'
+                            }`}
+                          >
+                            {translateAdminToken(req.status, lang)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-stone-400">
+                          <span>{req.user?.email}</span>
+                          {profileSlug && (
+                            <>
+                              <span>•</span>
+                              <a
+                                href={`/pandit/${encodeURIComponent(profileSlug)}/`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-gold hover:underline"
+                              >
+                                <span>{L('View Profile', 'प्रोफ़ाइल देखें')}</span>
+                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                              </a>
+                            </>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-stone-500 flex items-center gap-1.5">
+                          <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>
+                            {L('Submitted:', 'जमा समय:')} {formatLocaleDateTime(req.createdAt, lang)}
+                          </span>
+                        </div>
+                        {req.rejectionReason && (
+                          <p className="text-xs text-red-300 bg-red-950/40 border border-red-800/50 px-3 py-1.5 rounded-xl">
+                            <strong>{L('Rejection Note:', 'अस्वीकृति टिप्पणी:')}</strong> {req.rejectionReason}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {req.status === 'PENDING' && (
+                      <div className="flex flex-wrap sm:flex-col gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => submitAvatarDecision(req.id, 'APPROVED')}
+                          disabled={busy}
+                          className="flex items-center justify-center gap-1.5 px-4 py-2 bg-green-700 hover:bg-green-600 text-white rounded-xl text-xs font-semibold transition disabled:opacity-50"
+                        >
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{busy ? L('Processing...', 'प्रक्रियाधीन...') : L('Approve Photo', 'फ़ोटो स्वीकृत करें')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAvatarRejectModal({
+                              requestId: req.id,
+                              panditName,
+                              reason: '',
+                            })
+                          }
+                          disabled={busy}
+                          className="flex items-center justify-center gap-1.5 px-4 py-2 bg-red-700 hover:bg-red-600 text-white rounded-xl text-xs font-semibold transition disabled:opacity-50"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{L('Decline', 'अस्वीकार करें')}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {activeTab === 'kyc' && (
         <div className="space-y-4">
           {kycList.length === 0 ? (
@@ -2932,8 +3273,11 @@ export default function AdminConsolePage() {
                           onClick={() => openKycDoc(doc.storageKey)}
                           className="inline-flex items-center gap-1.5 px-3 py-1 bg-orange-50 hover:bg-orange-100 dark:bg-stone-800 dark:hover:bg-stone-700 text-orange-800 dark:text-orange-400 rounded-lg text-xs font-semibold border border-orange-200 dark:border-stone-700 transition"
                         >
-                          <FileText className="w-3.5 h-3.5" />
-                          {L('View Credentials Document', 'प्रमाणपत्र दस्तावेज़ देखें')} ({doc.documentType || 'KYC'})
+                          <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                          {doc.documentType === 'PHOTOGRAPH'
+                            ? L('View Applicant Photograph', 'आवेदक फ़ोटो देखें')
+                            : L('View Credentials Document', 'प्रमाणपत्र दस्तावेज़ देखें')}{' '}
+                          ({doc.documentType || 'KYC'})
                         </button>
                       ))}
                     </div>

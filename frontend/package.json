@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node tests/i18n-and-chart.test.js && node tests/i18n-coverage.test.js && node tests/seo-and-assets.test.js"
+    "test": "node tests/i18n-and-chart.test.js && node tests/i18n-coverage.test.js && node tests/seo-and-assets.test.js && node tests/pandit-avatar-approval.test.js"
   },
   "dependencies": {
     "@livekit/components-react": "^2.5.0",

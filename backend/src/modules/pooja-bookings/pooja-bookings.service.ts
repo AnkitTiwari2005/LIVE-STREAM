@@ -86,7 +86,7 @@ export class PoojaBookingsService {
       panditId: b.panditId,
       panditSlug: b.streamerProfile?.slug ?? null,
       panditName: b.pandit?.name || 'Verified Pandit Ji',
-      panditAvatar: b.pandit?.avatarUrl || '/images/pandits/pandit-rohit-tiwari.webp',
+      panditAvatar: b.pandit?.avatarUrl || null,
       panditTitle: b.streamerProfile?.specialBadgeTitle || 'Verified Vedic Acharya',
       dakshinaCoins: b.dakshinaCoins ?? 0,
       devoteeId: b.devoteeId ?? null,

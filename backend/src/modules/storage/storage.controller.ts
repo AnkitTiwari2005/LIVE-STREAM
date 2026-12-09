@@ -18,7 +18,7 @@ import { StorageService, KEY_RE } from './storage.service';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { UserRole } from '@prisma/client';
+import { KycStatus, UserRole } from '@prisma/client';
 import { PresignedUrlDto } from './dto/presigned-url.dto';
 import { PrismaService } from '../../database/prisma.service';
 
@@ -33,19 +33,42 @@ export class StorageController {
     private readonly prisma: PrismaService,
   ) {}
 
+  private async assertApprovedPanditForPendingAvatar(user: any): Promise<void> {
+    if (user?.role === UserRole.ADMIN) return;
+    const profile = this.prisma?.streamerProfile?.findUnique
+      ? await this.prisma.streamerProfile.findUnique({
+          where: { userId: user?.id },
+          select: { kycStatus: true },
+        })
+      : null;
+    const isApprovedPandit =
+      profile?.kycStatus === KycStatus.APPROVED ||
+      (user?.role === UserRole.STREAMER && profile?.kycStatus !== KycStatus.REJECTED);
+    if (!isApprovedPandit) {
+      throw new ForbiddenException('Only approved Pandits can stage profile photo changes');
+    }
+  }
+
   @Post('presigned-url')
   @ApiOperation({ summary: 'Obtain upload authorization for verified KYC or stream assets' })
   async getPresignedUrl(
     @Body() body: PresignedUrlDto,
-    @CurrentUser('id') userId: string,
+    @CurrentUser() user: any,
   ) {
     if (!body.filename || !body.contentType) {
       throw new BadRequestException('filename and contentType are required');
     }
+    const folder = (body.folder || 'media').trim().toLowerCase();
+    const userId = user?.id;
+
+    if (folder === 'avatar-pending') {
+      await this.assertApprovedPanditForPendingAvatar(user);
+    }
+
     return this.storageService.getPresignedUploadUrl(
       body.filename,
       body.contentType,
-      body.folder || 'media',
+      folder,
       userId,
     );
   }
@@ -65,11 +88,14 @@ export class StorageController {
     if (!match) {
       throw new BadRequestException('Invalid storage key format');
     }
-    const [_, _folder, ownerId] = match;
+    const [_, folder, ownerId] = match;
 
     // B-06 & N3: Prevent cross-user key tampering - bind upload strictly to owner user ID
     if (user?.role !== UserRole.ADMIN && user?.id && ownerId !== user.id) {
       throw new ForbiddenException('Unauthorized: storage key does not belong to this account');
+    }
+    if (folder === 'avatar-pending') {
+      await this.assertApprovedPanditForPendingAvatar(user);
     }
 
     const chunks: Buffer[] = [];
@@ -130,6 +156,34 @@ export class StorageController {
       });
 
     const { filePath, contentType } = this.storageService.getKycFile(key);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    fs.createReadStream(filePath).pipe(res);
+  }
+
+  @Get('pending-avatar')
+  @ApiOperation({ summary: 'Owner-or-Admin retrieval of private staged profile photo changes' })
+  async getPendingAvatar(
+    @Query('key') key: string,
+    @CurrentUser() user: any,
+    @Res() res: Response,
+  ) {
+    if (!key) {
+      throw new BadRequestException('key query parameter is required');
+    }
+
+    const match = key.match(KEY_RE);
+    if (!match || match[1] !== 'avatar-pending') {
+      throw new BadRequestException('Invalid pending avatar storage key');
+    }
+    const ownerId = match[2];
+
+    if (user?.role !== UserRole.ADMIN && user?.id !== ownerId) {
+      throw new ForbiddenException('Unauthorized: pending photo belongs to another account');
+    }
+
+    const { filePath, contentType } = this.storageService.getPendingAvatarFile(key);
     res.setHeader('Content-Type', contentType);
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');

@@ -26,6 +26,7 @@ import {
   PranamIcon,
 } from '@/components/icons/SpiritualIcons';
 import { SpecialPanditBadge } from '@/components/SpecialPanditBadge';
+import { PanditAvatar } from '@/components/PanditAvatar';
 import { useToast } from '@/components/Toast';
 import { getClientSessionUser } from '@/lib/auth-session';
 import {
@@ -555,13 +556,11 @@ function SevaBookingFlow({
                       }`}
                     >
                       <div className="flex items-start gap-3">
-                        <img
+                        <PanditAvatar
                           src={pandit.avatar}
+                          name={pandit.name}
                           alt={pandit.name}
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = '/images/pandits/pandit-rohit-tiwari.webp';
-                          }}
-                          className="w-12 h-12 rounded-full object-cover border border-gold/30 shrink-0 shadow-md"
+                          className="w-12 h-12 rounded-full border border-gold/30 shrink-0 shadow-md"
                         />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between mb-0.5">

@@ -28,10 +28,13 @@ import {
   LogOut,
   Bell,
   Languages,
+  Camera,
+  Upload,
 } from 'lucide-react';
 import { OmIcon, CoinIcon, DiyaIcon, VerifiedPanditBadge } from '@/components/icons/SpiritualIcons';
 import { useToast } from '@/components/Toast';
 import SevaBookingModal, { BookingRecord } from '@/components/SevaBookingModal';
+import { PanditAvatar } from '@/components/PanditAvatar';
 import {
   getAccountCapabilities,
   getClientSessionUser,
@@ -164,7 +167,26 @@ export default function AccountPage() {
   const [declineReasonInput, setDeclineReasonInput] = useState('');
   const [approveTimeInput, setApproveTimeInput] = useState<Record<string, string>>({});
 
+  // Approved Pandit Profile Photo Change & Moderation Status State
+  const [avatarInfo, setAvatarInfo] = useState<{
+    currentAvatarUrl: string | null;
+    pendingRequest: { id: string; storageKey: string; previewUrl?: string; createdAt: string } | null;
+    latestRequest: { status: string; rejectionReason?: string | null; reviewedAt?: string | null; createdAt?: string } | null;
+  } | null>(null);
+  const [selectedPhotoFile, setSelectedPhotoFile] = useState<File | null>(null);
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarActionBusy, setAvatarActionBusy] = useState(false);
+
   const { isApprovedPandit, isViewer, isAdmin } = getAccountCapabilities(user);
+
+  useEffect(() => {
+    return () => {
+      if (localPreviewUrl) {
+        URL.revokeObjectURL(localPreviewUrl);
+      }
+    };
+  }, [localPreviewUrl]);
 
   const loadBookings = async (userId?: string) => {
     if (typeof window === 'undefined') return;
@@ -226,6 +248,144 @@ export default function AccountPage() {
       }
     } catch {
       // Ignore network hiccup
+    }
+  };
+
+  const loadAvatarRequest = async () => {
+    if (typeof window === 'undefined' || !hasClientSession()) return;
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
+    try {
+      const res = await fetch(`${apiUrl}/streamers/me/avatar-request?_t=${Date.now()}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      });
+      if (res.ok) {
+        const info = await res.json();
+        setAvatarInfo(info);
+      }
+    } catch {
+      // Ignore network hiccup
+    }
+  };
+
+  const handleSelectPhotoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      toast.error(
+        L(
+          'Please select a valid JPG, PNG, or WebP portrait image.',
+          'कृपया केवल मान्य JPG, PNG या WebP फ़ोटो चुनें।',
+        ),
+      );
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error(L('Photo must be smaller than 10 MB.', 'फ़ोटो का आकार 10 MB से कम होना चाहिए।'));
+      return;
+    }
+
+    const nextPreview = URL.createObjectURL(file);
+    setLocalPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return nextPreview;
+    });
+    setSelectedPhotoFile(file);
+  };
+
+  const handleClearSelectedPhoto = () => {
+    setSelectedPhotoFile(null);
+    setLocalPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+  };
+
+  const handleSubmitPhotoForApproval = async () => {
+    if (!selectedPhotoFile || avatarUploading) return;
+    setAvatarUploading(true);
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
+
+    try {
+      const preRes = await fetch(`${apiUrl}/storage/presigned-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          filename: selectedPhotoFile.name,
+          contentType: selectedPhotoFile.type || 'image/jpeg',
+          folder: 'avatar-pending',
+        }),
+      });
+      const preData = await preRes.json().catch(() => ({}));
+      if (!preRes.ok || !preData.uploadUrl || !preData.storageKey) {
+        throw new Error(
+          preData.message || L('Unable to start photo upload', 'फ़ोटो अपलोड शुरू नहीं हो सका'),
+        );
+      }
+
+      const uploadTarget = preData.uploadUrl.startsWith('http')
+        ? preData.uploadUrl
+        : `${apiUrl.replace(/\/api\/v1\/?$/, '')}${preData.uploadUrl}`;
+      const putRes = await fetch(uploadTarget, {
+        method: 'PUT',
+        credentials: 'include',
+        body: selectedPhotoFile,
+      });
+      if (!putRes.ok) {
+        const putErr = await putRes.json().catch(() => ({}));
+        throw new Error(putErr.message || L('Failed to upload image file', 'छवि फ़ाइल अपलोड विफल रही'));
+      }
+
+      const reqRes = await fetch(`${apiUrl}/streamers/me/avatar-request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ storageKey: preData.storageKey }),
+      });
+      const reqData = await reqRes.json().catch(() => ({}));
+      if (!reqRes.ok) {
+        throw new Error(
+          reqData.message || L('Failed to submit photo for review', 'फ़ोटो समीक्षा हेतु जमा नहीं हो सकी'),
+        );
+      }
+
+      handleClearSelectedPhoto();
+      await loadAvatarRequest();
+      toast.success(
+        L(
+          'Profile photo uploaded and sent to Admin for approval.',
+          'प्रोफ़ाइल फ़ोटो अपलोड होकर एडमिन अनुमोदन के लिए भेज दी गई है।',
+        ),
+      );
+    } catch (err: any) {
+      toast.error(err?.message || L('Could not upload profile photo.', 'प्रोफ़ाइल फ़ोटो अपलोड नहीं हो सकी।'));
+    } finally {
+      setAvatarUploading(false);
+    }
+  };
+
+  const handleCancelAvatarRequest = async () => {
+    if (avatarActionBusy) return;
+    setAvatarActionBusy(true);
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
+    try {
+      const res = await fetch(`${apiUrl}/streamers/me/avatar-request`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message || L('Failed to withdraw request', 'अनुरोध वापस नहीं लिया जा सका'));
+      }
+      await loadAvatarRequest();
+      toast.info(L('Pending photo request withdrawn.', 'लंबित फ़ोटो अनुरोध वापस ले लिया गया।'));
+    } catch (err: any) {
+      toast.error(err?.message || L('Could not withdraw request.', 'अनुरोध वापस नहीं लिया जा सका।'));
+    } finally {
+      setAvatarActionBusy(false);
     }
   };
 
@@ -338,8 +498,10 @@ export default function AccountPage() {
         }
         if (caps.isApprovedPandit) {
           loadPanditRequests();
+          loadAvatarRequest();
         } else {
           setPanditRequests([]);
+          setAvatarInfo(null);
         }
       } else {
         if (res.status === 401) {
@@ -1009,6 +1171,152 @@ export default function AccountPage() {
               </div>
             </div>
 
+              {isApprovedPandit && (
+                <div
+                  id="profile-photo"
+                  className="mt-4 p-4 sm:p-5 rounded-2xl bg-stone-50 dark:bg-stone-950 border border-stone-200 dark:border-stone-800/80 scroll-mt-24 space-y-4"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <PanditAvatar
+                        src={avatarInfo?.currentAvatarUrl ?? user?.avatarUrl}
+                        name={user?.name}
+                        alt={user?.name || L('Pandit Profile Photo', 'पंडित प्रोफ़ाइल फ़ोटो')}
+                        className="w-16 h-16 rounded-2xl border border-gold/35 shrink-0 shadow-md"
+                        textClassName="text-xl font-bold"
+                      />
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-stone-900 dark:text-white flex items-center gap-1.5">
+                          <Camera className="w-4 h-4 text-orange-700 dark:text-gold shrink-0" />
+                          <span>{L('Public Pandit Profile Photo', 'सार्वजनिक पंडित प्रोफ़ाइल फ़ोटो')}</span>
+                        </h3>
+                        <p className="text-[11px] text-stone-600 dark:text-stone-400 mt-0.5 leading-relaxed">
+                          {L(
+                            'New profile photos require Admin approval before replacing your live photo across directory & bookings.',
+                            'नई प्रोफ़ाइल फ़ोटो निर्देशिका और बुकिंग पर दिखने से पहले एडमिन की स्वीकृति आवश्यक है।',
+                          )}
+                        </p>
+                      </div>
+                    </div>
+
+                    <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs font-bold text-amber-900 dark:text-gold-pale cursor-pointer transition shrink-0">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        {avatarInfo?.pendingRequest
+                          ? L('Choose Different Photo', 'दूसरी फ़ोटो चुनें')
+                          : L('Upload New Photo', 'नई फ़ोटो अपलोड करें')}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                        onChange={handleSelectPhotoFile}
+                        disabled={avatarUploading}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+
+                  {localPreviewUrl && selectedPhotoFile && (
+                    <div className="p-3.5 rounded-xl bg-white dark:bg-obsidian-soft border border-amber-400/50 dark:border-gold/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={localPreviewUrl}
+                          alt={L('Selected profile photo preview', 'चयनित प्रोफ़ाइल फ़ोटो पूर्वावलोकन')}
+                          className="w-12 h-12 rounded-xl object-cover border border-gold/40 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <span className="text-xs font-bold text-stone-900 dark:text-white block truncate">
+                            {selectedPhotoFile.name}
+                          </span>
+                          <span className="text-[11px] text-stone-600 dark:text-stone-400 block">
+                            {L('Ready to submit privately for Admin approval', 'एडमिन अनुमोदन के लिए निजी रूप से भेजने हेतु तैयार')}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleClearSelectedPhoto}
+                          disabled={avatarUploading}
+                          className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition"
+                        >
+                          {L('Cancel', 'रद्द करें')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSubmitPhotoForApproval}
+                          disabled={avatarUploading}
+                          className="px-4 py-1.5 rounded-lg bg-gold hover:bg-gold-deep text-obsidian font-bold text-xs shadow transition disabled:opacity-60 inline-flex items-center gap-1.5"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>
+                            {avatarUploading
+                              ? L('Submitting...', 'भेजा जा रहा है...')
+                              : L('Ask Admin Approval', 'एडमिन अनुमोदन मांगें')}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {avatarInfo?.pendingRequest && (
+                    <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-700/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <PanditAvatar
+                          privateStorageKey={avatarInfo.pendingRequest.storageKey}
+                          name={user?.name}
+                          alt={L('Pending photo approval preview', 'लंबित फ़ोटो पूर्वावलोकन')}
+                          className="w-12 h-12 rounded-xl border border-amber-400 dark:border-amber-600 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>{L('Pending Admin Approval', 'एडमिन अनुमोदन लंबित')}</span>
+                          </span>
+                          <p className="text-[11px] text-stone-600 dark:text-stone-300 mt-0.5">
+                            {L(
+                              'Your submitted photo is queued for review. Your current photo stays live until approved.',
+                              'आपकी नई फ़ोटो समीक्षा कतार में है। स्वीकृति तक आपकी वर्तमान फ़ोटो सक्रिय रहेगी।',
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCancelAvatarRequest}
+                        disabled={avatarActionBusy}
+                        className="px-3 py-1.5 rounded-lg border border-amber-400/60 dark:border-amber-700 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition shrink-0"
+                      >
+                        {avatarActionBusy ? L('Withdrawing...', 'वापस लिया जा रहा है...') : L('Withdraw Request', 'अनुरोध वापस लें')}
+                      </button>
+                    </div>
+                  )}
+
+                  {!avatarInfo?.pendingRequest && avatarInfo?.latestRequest?.status === 'REJECTED' && (
+                    <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-xs text-red-800 dark:text-red-200">
+                      <span className="font-bold block">
+                        {L('Previous Photo Change Declined', 'पिछला फ़ोटो अनुरोध अस्वीकृत')}
+                      </span>
+                      {avatarInfo.latestRequest.rejectionReason && (
+                        <span className="block mt-0.5">
+                          <strong>{L('Admin Note:', 'एडमिन टिप्पणी:')}</strong> {avatarInfo.latestRequest.rejectionReason}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {!avatarInfo?.pendingRequest && avatarInfo?.latestRequest?.status === 'APPROVED' && avatarInfo.latestRequest.reviewedAt && (
+                    <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/50 text-[11px] text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {L('Last photo change approved on', 'अंतिम फ़ोटो अनुमोदन तिथि:')}{' '}
+                        {formatLocaleDate(avatarInfo.latestRequest.reviewedAt, lang)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
             {/* Role Shortcuts */}
             <div className="mt-3 p-4 rounded-2xl bg-stone-50 dark:bg-stone-950 border border-stone-200 dark:border-stone-800/80 flex flex-wrap items-center gap-2">
               {isAdmin && (
@@ -1245,13 +1553,11 @@ export default function AccountPage() {
                           {/* Pandit & Dakshina Summary */}
                           <div className="lg:col-span-5 rounded-xl bg-obsidian-soft border border-gold/25 p-3.5 flex items-center justify-between gap-3 shadow-sm">
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <img
-                                src={b.panditAvatar || '/images/pandits/pandit-rohit-tiwari.webp'}
+                              <PanditAvatar
+                                src={b.panditAvatar}
+                                name={b.panditName}
                                 alt={b.panditName}
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).src = '/images/pandits/pandit-rohit-tiwari.webp';
-                                }}
-                                className="w-11 h-11 rounded-full object-cover border border-gold/30 shrink-0"
+                                className="w-11 h-11 rounded-full border border-gold/30 shrink-0"
                               />
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1 font-semibold text-white text-xs truncate">

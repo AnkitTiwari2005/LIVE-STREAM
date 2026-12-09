@@ -248,4 +248,43 @@ export class MailerService {
       `,
     });
   }
+
+  async sendAvatarReviewEmail(
+    to: string,
+    name: string,
+    decision: 'APPROVED' | 'REJECTED',
+    rejectionReason?: string | null,
+  ) {
+    const origin = this.getOrigin();
+    const accountUrl = `${origin}/account/#profile-photo`;
+    const isApproved = decision === 'APPROVED';
+
+    return this.sendEmail({
+      to,
+      toName: name,
+      subject: isApproved
+        ? 'Your Param Darshan Profile Photo Was Approved'
+        : 'Update on Your Param Darshan Profile Photo Request',
+      htmlContent: `
+        <div style="font-family: Arial, sans-serif; color: #222; max-width: 600px; margin: auto; padding: 20px;">
+          <h2 style="color: ${isApproved ? '#15803d' : '#c2410c'};">
+            ${isApproved ? 'Profile Photo Approved' : 'Profile Photo Needs Attention'}
+          </h2>
+          <p>Namaste ${escapeHtml(name)},</p>
+          ${
+            isApproved
+              ? `<p>Your new Pandit profile photograph has been approved by the Param Darshan moderation team and is now live across your profile and broadcasts.</p>`
+              : `<p>Your submitted Pandit profile photograph could not be approved at this time.</p>${
+                  rejectionReason
+                    ? `<p style="background: #fff7ed; border-left: 4px solid #c2410c; padding: 10px 14px;"><strong>Admin Note:</strong> ${escapeHtml(rejectionReason)}</p>`
+                    : ''
+                }<p>Your previous profile photo remains unchanged. You may upload a clear new portrait photo from your account settings.</p>`
+          }
+          <div style="margin: 25px 0;">
+            <a href="${escapeHtml(accountUrl)}" style="background-color: #9b1b1b; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold;">View Profile Settings</a>
+          </div>
+        </div>
+      `,
+    });
+  }
 }

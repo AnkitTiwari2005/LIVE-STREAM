@@ -19,11 +19,13 @@ import {
   CheckCircle2,
   Orbit,
   HeartHandshake,
+  Camera,
 } from 'lucide-react';
 import { CoinTopupModal } from './CoinTopupModal';
 import { SearchPalette } from './SearchPalette';
 import { ThemeToggle } from './ThemeToggle';
 import { LanguageToggle } from './LanguageToggle';
+import { PanditAvatar } from './PanditAvatar';
 import { OmIcon, CoinIcon, PranamIcon, DiyaIcon } from '@/components/icons/SpiritualIcons';
 import { getAccountCapabilities, getClientSessionUser, purgeClientSession } from '@/lib/auth-session';
 import { useLang } from '@/lib/i18n/context';
@@ -440,14 +442,24 @@ export function Navbar() {
 
                 {/* Devotee / Pandit Profile with Solid High-Contrast Dropdown */}
                 <div className="relative shrink-0" ref={dropdownRef}>
-                  <button
+                    <button
                     onClick={() => toggleMenu('user')}
                     aria-expanded={userDropdownOpen}
                     aria-haspopup="menu"
-                    className="whitespace-nowrap shrink-0 flex items-center gap-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:text-stone-950 dark:hover:text-gold-pale transition h-8 px-2.5 rounded-full bg-white dark:bg-obsidian-soft border border-stone-200 dark:border-gold/20 hover:border-amber-400 dark:hover:border-gold/40 max-w-[115px] sm:max-w-[130px] shadow-sm"
+                    className="whitespace-nowrap shrink-0 flex items-center gap-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:text-stone-950 dark:hover:text-gold-pale transition h-8 pl-1.5 pr-2.5 rounded-full bg-white dark:bg-obsidian-soft border border-stone-200 dark:border-gold/20 hover:border-amber-400 dark:hover:border-gold/40 max-w-[125px] sm:max-w-[140px] shadow-sm"
                     title={t('Devotee & Broadcaster Menu', 'भक्त एवं प्रसारक मेनू')}
                   >
-                    <PranamIcon size={13} className="text-amber-700 dark:text-gold shrink-0" />
+                    {user.avatarUrl ? (
+                      <PanditAvatar
+                        src={user.avatarUrl}
+                        name={user.name}
+                        alt={user.name || t('Account Avatar', 'खाता फ़ोटो')}
+                        className="w-5 h-5 rounded-full shrink-0"
+                        textClassName="text-[9px] font-bold"
+                      />
+                    ) : (
+                      <PranamIcon size={13} className="text-amber-700 dark:text-gold shrink-0 ml-1" />
+                    )}
                     <span className="truncate">{user.name?.split(' ')[0] || user.name}</span>
                     <ChevronDown className="w-3 h-3 text-stone-600 dark:text-gold-soft shrink-0" />
                   </button>
@@ -455,19 +467,28 @@ export function Navbar() {
                   {userDropdownOpen && (
                     <div className="navbar-user-dropdown absolute right-0 top-full mt-2 w-64 rounded-2xl p-2.5 z-[9999] text-xs bg-white dark:bg-obsidian-soft border border-stone-200 dark:border-gold/25 shadow-2xl">
                       {/* Opaque user info header */}
-                      <div className="user-dropdown-header p-3 rounded-xl mb-2 shadow-sm">
-                        <div className="user-name font-bold text-stone-900 dark:text-white text-sm truncate">{user.name}</div>
-                        <div className="flex items-center justify-between mt-1">
-                          <span className="text-[10px] text-amber-700 dark:text-gold font-bold uppercase tracking-wider">
-                            {isApprovedPandit && isAdmin
-                              ? t('ADMIN · PANDIT JI', 'एडमिन · पंडित जी')
-                              : isAdmin
-                              ? t('ADMIN', 'एडमिन')
-                              : isApprovedPandit
-                              ? t('PANDIT JI', 'पंडित जी')
-                              : t('DEVOTEE', 'भक्त')}
-                          </span>
-                          <span className="text-[10px] text-stone-600 dark:text-stone-300 font-medium">{coinBalance !== null ? formatCoins(coinBalance, lang) : ''}</span>
+                      <div className="user-dropdown-header p-3 rounded-xl mb-2 shadow-sm flex items-center gap-2.5">
+                        <PanditAvatar
+                          src={user.avatarUrl}
+                          name={user.name}
+                          alt={user.name || t('Account Avatar', 'खाता फ़ोटो')}
+                          className="w-9 h-9 rounded-full border border-gold/30 shrink-0"
+                          textClassName="text-xs font-bold"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="user-name font-bold text-stone-900 dark:text-white text-sm truncate">{user.name}</div>
+                          <div className="flex items-center justify-between mt-0.5">
+                            <span className="text-[10px] text-amber-700 dark:text-gold font-bold uppercase tracking-wider">
+                              {isApprovedPandit && isAdmin
+                                ? t('ADMIN · PANDIT JI', 'एडमिन · पंडित जी')
+                                : isAdmin
+                                ? t('ADMIN', 'एडमिन')
+                                : isApprovedPandit
+                                ? t('PANDIT JI', 'पंडित जी')
+                                : t('DEVOTEE', 'भक्त')}
+                            </span>
+                            <span className="text-[10px] text-stone-600 dark:text-stone-300 font-medium">{coinBalance !== null ? formatCoins(coinBalance, lang) : ''}</span>
+                          </div>
                         </div>
                       </div>
 
@@ -505,6 +526,14 @@ export function Navbar() {
                             >
                               <Calendar className="w-4 h-4 text-gold shrink-0" />
                               <span>{t('Pooja Requests & Approvals', 'पूजा अनुरोध एवं स्वीकृति')}</span>
+                            </Link>
+                            <Link
+                              href="/account/#profile-photo"
+                              onClick={() => setUserDropdownOpen(false)}
+                              className="flex items-center gap-2.5 px-3 py-2 text-stone-200 hover:text-gold hover:bg-gold/15 rounded-xl transition font-medium"
+                            >
+                              <Camera className="w-4 h-4 text-gold shrink-0" />
+                              <span>{t('Change Profile Photo', 'प्रोफ़ाइल फ़ोटो बदलें')}</span>
                             </Link>
                           </>
                         )}

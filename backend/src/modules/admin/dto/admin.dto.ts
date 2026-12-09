@@ -1,4 +1,4 @@
-import { IsEnum, IsNotEmpty, IsOptional, IsString, IsNumber, IsBoolean, IsInt, Min, IsISO8601, MaxLength, Matches } from 'class-validator';
+import { IsEnum, IsIn, IsNotEmpty, IsOptional, IsString, IsNumber, IsBoolean, IsInt, Min, IsISO8601, MaxLength, Matches } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 import { UserStatus } from '@prisma/client';
@@ -181,5 +181,18 @@ export class RecordPayoutDto {
   @IsString()
   @MaxLength(500)
   note?: string;
+}
+
+export class ReviewAvatarRequestDto {
+  @ApiProperty({ enum: ['APPROVED', 'REJECTED'], example: 'APPROVED' })
+  @IsIn(['APPROVED', 'REJECTED'], { message: 'decision must be APPROVED or REJECTED' })
+  decision: 'APPROVED' | 'REJECTED';
+
+  @ApiProperty({ required: false, maxLength: 300, example: 'Please upload a clearer front-facing portrait photo.' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(300)
+  rejectionReason?: string;
 }
 

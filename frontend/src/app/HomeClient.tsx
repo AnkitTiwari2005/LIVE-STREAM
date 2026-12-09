@@ -37,6 +37,7 @@ import {
   VerifiedPanditBadge,
 } from '@/components/icons/SpiritualIcons';
 import { SpecialPanditBadge } from '@/components/SpecialPanditBadge';
+import { PanditAvatar } from '@/components/PanditAvatar';
 import { CoinTopupModal } from '@/components/CoinTopupModal';
 import SevaBookingModal from '@/components/SevaBookingModal';
 import { useToast } from '@/components/Toast';
@@ -396,6 +397,7 @@ export default function HomeClient() {
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
   const [selectedSevaId, setSelectedSevaId] = useState<string | undefined>(undefined);
   const [user, setUser] = useState<any>(null);
+  const [featuredAvatars, setFeaturedAvatars] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const syncUser = () => {
@@ -443,17 +445,26 @@ export default function HomeClient() {
 
   useEffect(() => {
     let cancelled = false;
-    async function loadCategories() {
+    async function loadCategoriesAndAvatars() {
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
       try {
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
-        const catRes = await fetch(`${apiUrl}/admin/categories`);
-        if (catRes.ok && !cancelled) {
+        const [catRes, avRes] = await Promise.all([
+          fetch(`${apiUrl}/admin/categories`).catch(() => null),
+          fetch(`${apiUrl}/streamers/featured-avatars`).catch(() => null),
+        ]);
+        if (catRes?.ok && !cancelled) {
           const cats = await catRes.json();
           setCategories(cats);
         }
+        if (avRes?.ok && !cancelled) {
+          const avData = await avRes.json();
+          if (avData?.avatars && typeof avData.avatars === 'object') {
+            setFeaturedAvatars(avData.avatars);
+          }
+        }
       } catch {}
     }
-    loadCategories();
+    loadCategoriesAndAvatars();
     return () => {
       cancelled = true;
     };
@@ -1269,10 +1280,13 @@ export default function HomeClient() {
               className="rounded-2xl bg-white dark:bg-obsidian-soft border border-stone-200 dark:border-gold/15 overflow-hidden shadow-lg dark:shadow-xl hover:border-amber-400 dark:hover:border-gold/40 transition group"
             >
               <div className="relative aspect-square overflow-hidden bg-stone-900 on-photo">
-                <img
-                  src={p.image}
+                <PanditAvatar
+                  src={featuredAvatars[p.slug] || p.image}
+                  name={p.name}
                   alt={p.name}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  className="w-full h-full"
+                  imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  textClassName="text-4xl font-bold"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
                 {p.hasSpecialBadge && (

@@ -275,18 +275,28 @@ export default function CreateStreamPage() {
 
       <div className="relative max-w-2xl mx-auto px-5 lg:px-8">
         <div className="bg-obsidian-soft border border-gold/25 rounded-3xl p-8 shadow-2xl">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="p-3 bg-gold/10 text-gold border border-gold/30 rounded-2xl">
-              <Video className="w-6 h-6" />
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <div className="flex items-center gap-3">
+              <div className="p-3 bg-gold/10 text-gold border border-gold/30 rounded-2xl">
+                <Video className="w-6 h-6" />
+              </div>
+              <div>
+                <h1 className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-tight">
+                  {L('Setup Live Broadcast', 'लाइव प्रसारण सेटअप करें')}
+                </h1>
+                <p className="text-xs text-stone-400">
+                  {L('Configure ritual details before entering studio preview', 'स्टूडियो पूर्वावलोकन में प्रवेश से पहले अनुष्ठान विवरण भरें')}
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="font-serif text-2xl sm:text-3xl font-bold text-white tracking-tight">
-                {L('Setup Live Broadcast', 'लाइव प्रसारण सेटअप करें')}
-              </h1>
-              <p className="text-xs text-stone-400">
-                {L('Configure ritual details before entering studio preview', 'स्टूडियो पूर्वावलोकन में प्रवेश से पहले अनुष्ठान विवरण भरें')}
-              </p>
-            </div>
+            {!isViewerRole && currentUser && (
+              <Link
+                href="/account/#profile-photo"
+                className="px-3.5 py-1.5 rounded-full bg-stone-900 border border-gold/25 hover:border-gold text-[11px] font-semibold text-gold-pale transition shrink-0"
+              >
+                {L('Update Profile Photo', 'प्रोफ़ाइल फ़ोटो बदलें')}
+              </Link>
+            )}
           </div>
 
         {/* Active Live Stream Notification & Action Banner */}

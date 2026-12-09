@@ -23,6 +23,7 @@ import {
   VerifiedPanditBadge,
 } from '@/components/icons/SpiritualIcons';
 import { SpecialPanditBadge } from '@/components/SpecialPanditBadge';
+import { PanditAvatar } from '@/components/PanditAvatar';
 import { apiFetch } from '@/lib/api';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -53,7 +54,7 @@ interface PanditData {
   specialties: string[];
   specialtiesHi?: string[];
   languages: string[];
-  image: string;
+  image: string | null;
   bio: string;
   bioHi?: string;
   temple: string;
@@ -551,7 +552,7 @@ export default function PanditProfileClient() {
             specialties: (prof.specialties && prof.specialties.length > 0) ? prof.specialties : (curated?.specialties || []),
             specialtiesHi: curated?.specialtiesHi,
             languages: (prof.languages && prof.languages.length > 0) ? prof.languages : (curated?.languages || ['Hindi', 'Sanskrit']),
-            image: curated?.image || prof.avatarUrl || '/images/pandits/pandit-rohit-tiwari.webp',
+            image: prof.avatarUrl || curated?.image || null,
             bio: curated?.bio || prof.bio || 'Vedic Acharya consecrated to daily Darshan and sacred Pooja rituals.',
             bioHi: curated?.bioHi || prof.bio || 'दैनिक दर्शन एवं पवित्र वैदिक पूजा अनुष्ठानों के लिए समर्पित वैदिक आचार्य।',
             temple: curated?.temple || prof.templeAffiliation || 'Vedic Tradition Sanctuary',
@@ -716,8 +717,16 @@ export default function PanditProfileClient() {
         <div className="bg-obsidian-soft border border-gold/25 rounded-3xl p-6 sm:p-10 shadow-2xl relative overflow-hidden mb-8">
           <div className="flex flex-col md:flex-row items-center md:items-start gap-6 sm:gap-8">
             <div className="on-photo relative w-36 h-36 sm:w-44 sm:h-44 rounded-3xl overflow-hidden border-2 border-gold/40 shadow-xl shrink-0 bg-stone-900">
-              <img src={pandit.image} alt={pandit.name} className="w-full h-full object-cover" />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+              <PanditAvatar
+                src={pandit.image}
+                name={pandit.name}
+                alt={pandit.name}
+                className="w-full h-full"
+                textClassName="text-4xl font-bold"
+              />
+              {pandit.image && (
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none" />
+              )}
               {pandit.hasSpecialBadge && (
                 <div className="absolute top-2.5 left-2.5 z-10">
                   <SpecialPanditBadge title={pandit.specialBadgeTitle} size="sm" />

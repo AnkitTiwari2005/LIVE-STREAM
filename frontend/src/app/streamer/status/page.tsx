@@ -13,6 +13,7 @@ import {
   ArrowRight,
   FileText,
   Video,
+  Camera,
 } from 'lucide-react';
 import { OmIcon, DiyaIcon, VerifiedPanditBadge, PranamIcon } from '@/components/icons/SpiritualIcons';
 import { apiFetch } from '@/lib/api';
@@ -126,6 +127,12 @@ export default function StreamerStatusPage() {
                   className="flex items-center justify-center gap-2 px-5 py-2.5 bg-obsidian border border-gold/30 hover:bg-gold/10 text-gold-pale text-xs font-semibold rounded-full transition"
                 >
                   <span>{L('View Earnings', 'आय देखें')}</span>
+                </Link>
+                <Link
+                  href="/account/#profile-photo"
+                  className="flex items-center justify-center gap-2 px-5 py-2.5 bg-obsidian border border-gold/30 hover:bg-gold/10 text-gold-pale text-xs font-semibold rounded-full transition"
+                >
+                  <Camera className="w-3.5 h-3.5" /> <span>{L('Update Profile Photo', 'प्रोफ़ाइल फ़ोटो बदलें')}</span>
                 </Link>
               </div>
             </div>

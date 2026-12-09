@@ -10,7 +10,7 @@ import {
   Header,
 } from '@nestjs/common';
 import { StreamersService } from './streamers.service';
-import { ApplyStreamerDto, ReviewKycDto } from './dto/apply-streamer.dto';
+import { ApplyStreamerDto, RequestAvatarChangeDto, ReviewKycDto } from './dto/apply-streamer.dto';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Public } from '../../common/decorators/public.decorator';
@@ -28,6 +28,37 @@ export class StreamersController {
   @ApiOperation({ summary: 'Retrieve current authenticated applicant/streamer profile and KYC status (B-15)' })
   async getMyProfile(@CurrentUser('id') userId: string) {
     return this.streamersService.getMyProfile(userId);
+  }
+
+  @Get('me/avatar-request')
+  @Header('Cache-Control', 'no-store, no-cache, must-revalidate, private')
+  @Header('Pragma', 'no-cache')
+  @ApiOperation({ summary: 'Retrieve current Pandit profile photo and Admin approval request status' })
+  async getMyAvatarRequest(@CurrentUser('id') userId: string) {
+    return this.streamersService.getMyAvatarRequest(userId);
+  }
+
+  @Post('me/avatar-request')
+  @ApiOperation({ summary: 'Submit a privately staged Pandit profile photo for Admin approval' })
+  async requestAvatarChange(
+    @CurrentUser('id') userId: string,
+    @Body() dto: RequestAvatarChangeDto,
+  ) {
+    return this.streamersService.requestAvatarChange(userId, dto.storageKey);
+  }
+
+  @Delete('me/avatar-request')
+  @ApiOperation({ summary: 'Withdraw any pending profile photo approval request and delete staged file' })
+  async cancelMyAvatarRequest(@CurrentUser('id') userId: string) {
+    return this.streamersService.cancelMyAvatarRequest(userId);
+  }
+
+  @Public()
+  @Get('featured-avatars')
+  @Header('Cache-Control', 'public, max-age=60')
+  @ApiOperation({ summary: 'Public map of approved Pandit slugs to their current approved avatarUrl' })
+  async getFeaturedAvatars() {
+    return this.streamersService.getPublicFeaturedAvatars();
   }
 
   @Post('apply')

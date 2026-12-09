@@ -673,6 +673,7 @@ export class AuthService {
     const row = await this.prisma.user.findUnique({
       where: { id: userId },
       select: {
+        avatarUrl: true,
         passwordHash: true,
         emailNotification: true,
         preferredLanguage: true,
@@ -703,6 +704,7 @@ export class AuthService {
 
     return {
       hasPassword: Boolean(row?.passwordHash),
+      ...(row?.avatarUrl !== undefined ? { avatarUrl: row.avatarUrl } : {}),
       ...(row?.emailNotification !== undefined ? { emailNotification: row.emailNotification } : {}),
       ...(row?.preferredLanguage !== undefined ? { preferredLanguage: row.preferredLanguage } : {}),
       ...(row?.streamerProfile !== undefined ? { streamerProfile: row.streamerProfile } : {}),

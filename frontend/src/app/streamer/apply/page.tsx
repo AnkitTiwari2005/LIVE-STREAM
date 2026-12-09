@@ -107,11 +107,11 @@ const UPLOAD_SLOTS: UploadSlot[] = [
     id: 'photograph',
     label: 'Upload Your Photograph',
     labelHi: 'अपनी फ़ोटो अपलोड करें',
-    hint: 'Clear recent passport-size photo (JPG/PNG)',
-    hintHi: 'स्पष्ट नवीनतम पासपोर्ट-आकार की फ़ोटो (JPG/PNG)',
+    hint: 'Clear recent portrait photo (JPG/PNG/WebP) — becomes your public Pandit profile photo',
+    hintHi: 'स्पष्ट नवीनतम पोर्ट्रेट फ़ोटो (JPG/PNG/WebP) — स्वीकृति के बाद यही आपकी सार्वजनिक प्रोफ़ाइल फ़ोटो बनेगी',
     required: true,
-    documentType: 'PAN_OR_CERTIFICATE',
-    accept: 'image/*',
+    documentType: 'PHOTOGRAPH',
+    accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp',
   },
   {
     id: 'pan',
@@ -225,11 +225,13 @@ function PillSelect({
 function UploadZone({
   slot,
   storageKey,
+  previewUrl,
   uploading,
   onUpload,
 }: {
   slot: UploadSlot;
   storageKey: string | null;
+  previewUrl?: string | null;
   uploading: boolean;
   onUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }) {
@@ -252,16 +254,22 @@ function UploadZone({
         )}
       </div>
       <label
-        className={`flex items-center justify-center gap-2 p-3 border border-dashed rounded-xl cursor-pointer transition ${
+        className={`flex items-center justify-center gap-3 p-3 border border-dashed rounded-xl cursor-pointer transition ${
           storageKey
             ? 'border-emerald-500/50 bg-emerald-950/20'
             : 'border-gold/30 hover:border-gold bg-obsidian-soft'
         } ${uploading ? 'opacity-60 cursor-not-allowed' : ''}`}
       >
-        {storageKey ? (
-          <FileText className="w-4 h-4 text-emerald-400" />
+        {previewUrl ? (
+          <img
+            src={previewUrl}
+            alt={lang === 'hi' ? slot.labelHi : slot.label}
+            className="w-12 h-12 rounded-xl object-cover border border-gold/40 shrink-0"
+          />
+        ) : storageKey ? (
+          <FileText className="w-4 h-4 text-emerald-400 shrink-0" />
         ) : (
-          <UploadCloud className="w-4 h-4 text-gold" />
+          <UploadCloud className="w-4 h-4 text-gold shrink-0" />
         )}
         <span className="text-xs text-stone-300">
           {uploading
@@ -304,6 +312,7 @@ export default function StreamerApplyPage() {
     degree: null,
   });
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -314,6 +323,15 @@ export default function StreamerApplyPage() {
   const [checkingExisting, setCheckingExisting] = useState(true);
   const [existingRole, setExistingRole] = useState<'STREAMER' | 'ADMIN' | null>(null);
   const [existingKycStatus, setExistingKycStatus] = useState<string | null>(null);
+  const [existingRejectionReason, setExistingRejectionReason] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (photoPreviewUrl) {
+        URL.revokeObjectURL(photoPreviewUrl);
+      }
+    };
+  }, [photoPreviewUrl]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -353,6 +371,9 @@ export default function StreamerApplyPage() {
           if (profile?.kycStatus) {
             setExistingKycStatus(profile.kycStatus);
           }
+          if (profile?.rejectionReason) {
+            setExistingRejectionReason(profile.rejectionReason);
+          }
         })
         .catch(() => {})
         .finally(() => {
@@ -369,6 +390,20 @@ export default function StreamerApplyPage() {
     if (!file) return;
 
     setError(null);
+    if (file.size > 10 * 1024 * 1024) {
+      setError(L('File size must be under 10 MB', 'फ़ाइल का आकार 10 MB से कम होना चाहिए'));
+      return;
+    }
+    if (slotId === 'photograph' && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setError(
+        L(
+          'Profile photograph must be a JPG, PNG, or WebP image',
+          'प्रोफ़ाइल फ़ोटो केवल JPG, PNG या WebP छवि होनी चाहिए',
+        ),
+      );
+      return;
+    }
+
     setUploadingSlot(slotId);
 
     const storedUser = localStorage.getItem('pooja_user');
@@ -405,6 +440,13 @@ export default function StreamerApplyPage() {
       if (!upRes.ok) throw new Error(L('Failed to upload document', 'दस्तावेज़ अपलोड नहीं हो सका'));
 
       setUploadKeys((prev) => ({ ...prev, [slotId]: preData.storageKey }));
+      if (slotId === 'photograph') {
+        const nextPreview = URL.createObjectURL(file);
+        setPhotoPreviewUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return nextPreview;
+        });
+      }
     } catch (err: any) {
       setError(err.message || L('File upload failed', 'फ़ाइल अपलोड विफल रहा'));
     } finally {
@@ -616,6 +658,26 @@ export default function StreamerApplyPage() {
                 </div>
               </div>
 
+              {existingKycStatus === 'REJECTED' && (
+                <div className="mb-6 p-4 rounded-2xl bg-red-950/70 border border-red-700/60 text-red-100 text-xs space-y-1">
+                  <div className="font-bold flex items-center gap-1.5 text-red-300">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{L('Previous Application Was Declined', 'पिछला आवेदन अस्वीकार कर दिया गया था')}</span>
+                  </div>
+                  {existingRejectionReason && (
+                    <p className="text-red-200 leading-relaxed">
+                      <strong>{L('Admin Note:', 'एडमिन टिप्पणी:')}</strong> {existingRejectionReason}
+                    </p>
+                  )}
+                  <p className="text-red-200/80">
+                    {L(
+                      'Please upload clear documents and a fresh portrait photo below to re-apply.',
+                      'पुनः आवेदन करने के लिए कृपया नीचे स्पष्ट दस्तावेज़ और नवीनतम फ़ोटो अपलोड करें।',
+                    )}
+                  </p>
+                </div>
+              )}
+
               {error && (
                 <div className="mb-6 p-4 rounded-2xl bg-red-950/80 border border-red-800 text-red-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
@@ -801,6 +863,7 @@ export default function StreamerApplyPage() {
                         key={slot.id}
                         slot={slot}
                         storageKey={uploadKeys[slot.id]}
+                        previewUrl={slot.id === 'photograph' ? photoPreviewUrl : null}
                         uploading={uploadingSlot === slot.id}
                         onUpload={(e) => handleFileUpload(slot.id, e)}
                       />

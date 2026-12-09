@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { Prisma, UserStatus } from '@prisma/client';
+import { extractLocalAvatarStorageKey } from './kyc-photo.util';
 
 /**
  * Extracts all storage keys attached to a StreamerProfile.kycDocuments JSON payload.
@@ -116,6 +117,30 @@ export async function performAccountErasureTx(
   }
 
   const kycKeys = extractKycStorageKeys(user.streamerProfile?.kycDocuments);
+  const localAvatarKey = extractLocalAvatarStorageKey(user.avatarUrl, userId);
+  if (localAvatarKey) {
+    kycKeys.push(localAvatarKey);
+  }
+  const pendingAvatarRows = tx.avatarChangeRequest?.findMany
+    ? await Promise.resolve(
+        tx.avatarChangeRequest.findMany({
+          where: { userId },
+          select: { storageKey: true },
+        }),
+      ).catch(() => [])
+    : [];
+  if (Array.isArray(pendingAvatarRows)) {
+    for (const row of pendingAvatarRows) {
+      if (row?.storageKey && typeof row.storageKey === 'string') {
+        kycKeys.push(row.storageKey);
+      }
+    }
+  }
+  if (tx.avatarChangeRequest?.deleteMany) {
+    await Promise.resolve(
+      tx.avatarChangeRequest.deleteMany({ where: { userId } }),
+    ).catch(() => {});
+  }
   const anonymizedEmail = `deleted_${Date.now()}_${userId.slice(0, 8)}@paramdarshan.privacy`;
 
   await tx.user.update({

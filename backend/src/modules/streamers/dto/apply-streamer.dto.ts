@@ -13,7 +13,7 @@ export class KycDocDto {
   @ApiProperty({ example: 'PAN_CARD', description: 'Type of identity document' })
   @IsString()
   @IsIn(
-    ['PAN_OR_CERTIFICATE', 'PAN_CARD', 'AADHAAR', 'PASSPORT', 'DEGREE_CERTIFICATE', 'TEACHING_CERTIFICATE', 'OTHER'],
+    ['PHOTOGRAPH', 'PAN_OR_CERTIFICATE', 'PAN_CARD', 'AADHAAR', 'PASSPORT', 'DEGREE_CERTIFICATE', 'TEACHING_CERTIFICATE', 'OTHER'],
     { message: 'documentType must be one of the allowed document type values' },
   )
   documentType: string;
@@ -70,4 +70,16 @@ export class ReviewKycDto {
   @IsOptional()
   @IsString()
   rejectionReason?: string;
+}
+
+export class RequestAvatarChangeDto {
+  @ApiProperty({
+    example: 'avatar-pending/userId_0123456789abcdef0123456789abcdef.jpg',
+    description: 'Storage key of a private staged image uploaded via avatar-pending folder',
+  })
+  @IsString()
+  @Matches(/^avatar-pending\/[A-Za-z0-9_-]+_[0-9a-f]{32}\.(jpg|jpeg|png|webp)$/i, {
+    message: 'storageKey must reference a valid staged profile photo in avatar-pending',
+  })
+  storageKey: string;
 }

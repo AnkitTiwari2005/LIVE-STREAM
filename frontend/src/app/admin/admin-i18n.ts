@@ -3,6 +3,7 @@ import type { Lang } from '@/lib/i18n/context';
 export type AdminTabKey =
   | 'kpi'
   | 'pandits'
+  | 'avatarRequests'
   | 'categories'
   | 'bookings'
   | 'dakshina'

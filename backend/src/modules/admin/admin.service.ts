@@ -1,6 +1,6 @@
 import { finalizeStreamRecord } from '../../common/stream-lifecycle';
 import { calculateCoinEarningsBreakdown } from '../../common/config/economy.constants';
-import { Injectable, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Inject, Optional, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, ConflictException, ServiceUnavailableException, Inject, Optional, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import {
   UserStatus,
@@ -17,8 +17,14 @@ import {
 } from '../video/interfaces/video-provider.interface';
 import { ChatService } from '../chat/chat.service';
 import { StorageService } from '../storage/storage.service';
+import { MailerService } from '../notifications/mailer.service';
 import { dbActivity } from '../../common/db-activity.coordinator';
 import { performAccountErasureTx, deleteKycFilesBestEffort } from '../../common/account-erasure.util';
+import {
+  extractLocalAvatarStorageKey,
+  resolveKycPhotographKey,
+  shouldPopulateAvatarFromKyc,
+} from '../../common/kyc-photo.util';
 
 /** Masks a devotee email for privacy: "ab***@gmail.com" */
 function maskEmail(email: string): string {
@@ -82,6 +88,7 @@ export class AdminService {
     private readonly videoProvider: IVideoProviderService,
     private readonly chatService: ChatService,
     @Optional() private readonly storageService?: StorageService,
+    @Optional() private readonly mailerService?: MailerService,
   ) {}
 
   async getDashboardOverview() {
@@ -93,6 +100,7 @@ export class AdminService {
       openReports,
       pendingKyc,
       pendingDeletions,
+      pendingAvatarRequests,
       successfulTopupsCount,
       platformWalletCoins,
     ] = await Promise.all([
@@ -103,6 +111,9 @@ export class AdminService {
       this.prisma.report.count({ where: { status: 'OPEN' } }).catch(() => 0),
       this.prisma.streamerProfile.count({ where: { kycStatus: 'PENDING' } }).catch(() => 0),
       this.prisma.user.count({ where: { status: UserStatus.DELETION_REQUESTED, deletedAt: null } }).catch(() => 0),
+      (this.prisma as any).avatarChangeRequest
+        ?.count?.({ where: { status: 'PENDING' } })
+        .catch(() => 0) ?? Promise.resolve(0),
       this.prisma.walletTopupOrder
         ?.count({
           where: {
@@ -125,6 +136,7 @@ export class AdminService {
       openReports,
       pendingKyc,
       pendingDeletions,
+      pendingAvatarRequests,
       successfulTopupsCount,
       platformWalletCoins,
     };
@@ -757,6 +769,7 @@ export class AdminService {
   async getPanditsList() {
     const streamers = await this.prisma.streamerProfile.findMany({
       where: {
+        kycStatus: KycStatus.APPROVED,
         user: { deletedAt: null },
       },
       include: {
@@ -796,6 +809,22 @@ export class AdminService {
       streamCountMap.set(sc.streamerId, sc._count.id);
     }
 
+    const pendingAvatarUserIds = new Set<string>();
+    const avatarDelegate = (this.prisma as any).avatarChangeRequest;
+    if (userIds.length > 0 && avatarDelegate?.findMany) {
+      try {
+        const pendingRows = await avatarDelegate.findMany({
+          where: { userId: { in: userIds }, status: 'PENDING' },
+          select: { userId: true },
+        });
+        for (const row of pendingRows || []) {
+          if (row?.userId) pendingAvatarUserIds.add(row.userId);
+        }
+      } catch {
+        // Safe fallback if AvatarChangeRequest table isn't migrated yet or mock omits delegate
+      }
+    }
+
     return streamers.map((s) => ({
       id: s.id,
       userId: s.userId,
@@ -814,6 +843,7 @@ export class AdminService {
       isVerifiedBadge: s.isVerifiedBadge,
       hasSpecialBadge: s.hasSpecialBadge,
       specialBadgeTitle: s.specialBadgeTitle || 'आचार्य रत्न',
+      hasPendingAvatarRequest: pendingAvatarUserIds.has(s.userId),
       followerCount: s._count?.followers ?? s.followerCount,
       totalStreams: streamCountMap.get(s.userId) || 0,
       createdAt: s.createdAt,
@@ -873,13 +903,48 @@ export class AdminService {
     });
     if (!profile) throw new NotFoundException('Pandit profile not found');
 
-    const updated = await this.prisma.streamerProfile.update({
-      where: { id: profileId },
-      data: {
-        isVerifiedBadge,
-        kycStatus: isVerifiedBadge ? KycStatus.APPROVED : profile.kycStatus,
-      },
-    });
+    if (isVerifiedBadge && profile.kycStatus !== KycStatus.APPROVED) {
+      throw new BadRequestException('Approve the Pandit KYC application before awarding a verified badge');
+    }
+
+    let promotedAvatar: { storageKey: string; publicUrl: string } | null = null;
+    if (isVerifiedBadge && this.storageService && shouldPopulateAvatarFromKyc(profile.user?.avatarUrl)) {
+      const kycPhotoKey = resolveKycPhotographKey(profile.kycDocuments, profile.userId);
+      if (kycPhotoKey) {
+        try {
+          promotedAvatar = await this.storageService.promotePrivateImageToPublicAvatar(
+            kycPhotoKey,
+            'kyc',
+            profile.userId,
+          );
+        } catch (err: any) {
+          this.logger.warn(
+            `Failed to promote KYC photo during badge verify for [${profile.userId}]: ${err?.message || err}`,
+          );
+        }
+      }
+    }
+
+    let updated: any;
+    try {
+      updated = await this.prisma.streamerProfile.update({
+        where: { id: profileId },
+        data: {
+          isVerifiedBadge,
+        },
+      });
+      if (promotedAvatar?.publicUrl) {
+        await this.prisma.user.update({
+          where: { id: profile.userId },
+          data: { avatarUrl: promotedAvatar.publicUrl },
+        });
+      }
+    } catch (err) {
+      if (promotedAvatar?.storageKey && this.storageService) {
+        await this.storageService.deleteFile(promotedAvatar.storageKey).catch(() => {});
+      }
+      throw err;
+    }
 
     if (adminId && adminEmail) {
       await this.prisma.auditLog.create({
@@ -891,6 +956,7 @@ export class AdminService {
           details: {
             panditName: profile.user.name,
             isVerifiedBadge,
+            ...(promotedAvatar ? { promotedAvatarUrl: promotedAvatar.publicUrl } : {}),
           },
         },
       });
@@ -1407,6 +1473,325 @@ export class AdminService {
       page,
       limit,
       pages: Math.max(1, Math.ceil(total / limit)),
+    };
+  }
+
+  // --- Pandit Profile Photo Moderation & Backfill ---
+  async getAvatarRequests(status?: string) {
+    const normalized = (status || 'PENDING').trim().toUpperCase();
+    const validStatuses = ['ALL', 'PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'];
+    if (!validStatuses.includes(normalized)) {
+      throw new BadRequestException(`status must be one of: ${validStatuses.join(', ')}`);
+    }
+
+    const delegate = (this.prisma as any).avatarChangeRequest;
+    if (!delegate?.findMany) {
+      return { requests: [], pendingCount: 0 };
+    }
+
+    try {
+      const [rows, pendingCount] = await Promise.all([
+        delegate.findMany({
+          where: normalized === 'ALL' ? {} : { status: normalized },
+          include: {
+            user: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+                avatarUrl: true,
+                role: true,
+                status: true,
+                streamerProfile: {
+                  select: {
+                    id: true,
+                    slug: true,
+                    kycStatus: true,
+                    isVerifiedBadge: true,
+                  },
+                },
+              },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 100,
+        }),
+        delegate.count({ where: { status: 'PENDING' } }),
+      ]);
+
+      return {
+        pendingCount,
+        requests: rows.map((r: any) => ({
+          id: r.id,
+          userId: r.userId,
+          storageKey: r.storageKey,
+          previewUrl:
+            r.status === 'PENDING'
+              ? `/api/v1/storage/pending-avatar?key=${encodeURIComponent(r.storageKey)}`
+              : r.avatarUrl,
+          avatarUrl: r.avatarUrl,
+          status: r.status,
+          rejectionReason: r.rejectionReason ?? null,
+          reviewedAt: r.reviewedAt ?? null,
+          createdAt: r.createdAt,
+          updatedAt: r.updatedAt,
+          user: r.user
+            ? {
+                id: r.user.id,
+                name: r.user.name,
+                email: r.user.email,
+                avatarUrl: r.user.avatarUrl,
+                role: r.user.role,
+                status: r.user.status,
+                streamerProfile: r.user.streamerProfile || null,
+              }
+            : null,
+        })),
+      };
+    } catch (err: any) {
+      if (err?.code === 'P2021' || String(err?.message || '').includes('AvatarChangeRequest')) {
+        return { requests: [], pendingCount: 0 };
+      }
+      throw err;
+    }
+  }
+
+  async reviewAvatarRequest(
+    requestId: string,
+    adminId: string,
+    adminEmail: string,
+    dto: { decision: 'APPROVED' | 'REJECTED'; rejectionReason?: string },
+  ) {
+    const delegate = (this.prisma as any).avatarChangeRequest;
+    if (!delegate?.findUnique) {
+      throw new ServiceUnavailableException('Profile photo review storage is not initialized yet.');
+    }
+
+    const reqRecord = await delegate.findUnique({
+      where: { id: requestId },
+      include: {
+        user: {
+          select: { id: true, name: true, email: true, avatarUrl: true, deletedAt: true, status: true },
+        },
+      },
+    });
+    if (!reqRecord) {
+      throw new NotFoundException('Avatar change request not found');
+    }
+    if (reqRecord.status !== 'PENDING') {
+      throw new ConflictException(`Photo request has already been ${reqRecord.status.toLowerCase()}`);
+    }
+
+    if (dto.decision === 'APPROVED') {
+      if (!this.storageService) {
+        throw new ServiceUnavailableException('Storage service unavailable to publish approved profile photo');
+      }
+      const promoted = await this.storageService.promotePrivateImageToPublicAvatar(
+        reqRecord.storageKey,
+        'avatar-pending',
+        reqRecord.userId,
+      );
+      if (!promoted) {
+        throw new BadRequestException('Submitted photo file is missing from staging storage');
+      }
+
+      const previousLocalKey = extractLocalAvatarStorageKey(reqRecord.user?.avatarUrl, reqRecord.userId);
+
+      try {
+        await this.prisma.$transaction(async (tx: any) => {
+          const claim = await tx.avatarChangeRequest.updateMany({
+            where: { id: requestId, status: 'PENDING' },
+            data: {
+              status: 'APPROVED',
+              avatarUrl: promoted.publicUrl,
+              reviewedById: adminId,
+              reviewedAt: new Date(),
+              rejectionReason: null,
+            },
+          });
+          if (claim.count === 0) {
+            throw new ConflictException('Avatar change request was already processed');
+          }
+
+          await tx.user.update({
+            where: { id: reqRecord.userId },
+            data: { avatarUrl: promoted.publicUrl },
+          });
+
+          await tx.auditLog.create({
+            data: {
+              actorId: adminId,
+              actorEmail: adminEmail,
+              action: 'ADMIN_AVATAR_CHANGE_APPROVED',
+              targetResource: `AvatarChangeRequest:${requestId}`,
+              details: {
+                userId: reqRecord.userId,
+                newAvatarUrl: promoted.publicUrl,
+                previousAvatarUrl: reqRecord.user?.avatarUrl ?? null,
+              },
+            },
+          });
+        });
+      } catch (err) {
+        await this.storageService.deleteFile(promoted.storageKey).catch(() => {});
+        throw err;
+      }
+
+      // Post-commit cleanup of private staged file and superseded local avatar
+      await this.storageService.deleteFile(reqRecord.storageKey).catch(() => {});
+      if (previousLocalKey && previousLocalKey !== promoted.storageKey) {
+        await this.storageService.deleteFile(previousLocalKey).catch(() => {});
+      }
+
+      if (reqRecord.user?.email && !reqRecord.user?.deletedAt) {
+        this.mailerService
+          ?.sendAvatarReviewEmail?.(reqRecord.user.email, reqRecord.user.name, 'APPROVED')
+          .catch((err) => {
+            this.logger.warn(`Failed to send avatar approval email: ${err?.message || err}`);
+          });
+      }
+
+      return {
+        message: 'Pandit profile photo approved and published.',
+        avatarUrl: promoted.publicUrl,
+      };
+    }
+
+    // Decision === 'REJECTED'
+    const cleanReason = dto.rejectionReason?.trim() || null;
+    await this.prisma.$transaction(async (tx: any) => {
+      const claim = await tx.avatarChangeRequest.updateMany({
+        where: { id: requestId, status: 'PENDING' },
+        data: {
+          status: 'REJECTED',
+          reviewedById: adminId,
+          reviewedAt: new Date(),
+          rejectionReason: cleanReason,
+        },
+      });
+      if (claim.count === 0) {
+        throw new ConflictException('Avatar change request was already processed');
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: adminId,
+          actorEmail: adminEmail,
+          action: 'ADMIN_AVATAR_CHANGE_REJECTED',
+          targetResource: `AvatarChangeRequest:${requestId}`,
+          details: {
+            userId: reqRecord.userId,
+            reason: cleanReason,
+          },
+        },
+      });
+    });
+
+    if (this.storageService && reqRecord.storageKey) {
+      await this.storageService.deleteFile(reqRecord.storageKey).catch(() => {});
+    }
+
+    if (reqRecord.user?.email && !reqRecord.user?.deletedAt) {
+      this.mailerService
+        ?.sendAvatarReviewEmail?.(reqRecord.user.email, reqRecord.user.name, 'REJECTED', cleanReason)
+        .catch((err) => {
+          this.logger.warn(`Failed to send avatar rejection email: ${err?.message || err}`);
+        });
+    }
+
+    return { message: 'Profile photo request rejected.' };
+  }
+
+  async syncApprovedPanditAvatars(adminId: string, adminEmail: string) {
+    if (!this.storageService) {
+      throw new ServiceUnavailableException('Storage service unavailable for KYC photo sync');
+    }
+
+    const approvedProfiles = await this.prisma.streamerProfile.findMany({
+      where: {
+        kycStatus: KycStatus.APPROVED,
+        user: { deletedAt: null },
+      },
+      include: {
+        user: { select: { id: true, name: true, email: true, avatarUrl: true } },
+      },
+    });
+
+    let updated = 0;
+    let skipped = 0;
+    const updatedUsers: Array<{ userId: string; name: string; avatarUrl: string }> = [];
+
+    for (const profile of approvedProfiles) {
+      if (!shouldPopulateAvatarFromKyc(profile.user?.avatarUrl)) {
+        skipped++;
+        continue;
+      }
+
+      const kycPhotoKey = resolveKycPhotographKey(profile.kycDocuments, profile.userId);
+      if (!kycPhotoKey) {
+        skipped++;
+        continue;
+      }
+
+      let promoted: { storageKey: string; publicUrl: string } | null = null;
+      try {
+        promoted = await this.storageService.promotePrivateImageToPublicAvatar(
+          kycPhotoKey,
+          'kyc',
+          profile.userId,
+        );
+      } catch (err: any) {
+        this.logger.warn(
+          `syncApprovedPanditAvatars skipped [${profile.userId}]: ${err?.message || err}`,
+        );
+        skipped++;
+        continue;
+      }
+
+      if (!promoted) {
+        skipped++;
+        continue;
+      }
+
+      try {
+        await this.prisma.user.update({
+          where: { id: profile.userId },
+          data: { avatarUrl: promoted.publicUrl },
+        });
+        updated++;
+        updatedUsers.push({
+          userId: profile.userId,
+          name: profile.user?.name || 'Pandit',
+          avatarUrl: promoted.publicUrl,
+        });
+      } catch (err: any) {
+        await this.storageService.deleteFile(promoted.storageKey).catch(() => {});
+        this.logger.warn(
+          `Failed updating avatarUrl during KYC backfill for [${profile.userId}]: ${err?.message || err}`,
+        );
+        skipped++;
+      }
+    }
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: adminId,
+        actorEmail: adminEmail,
+        action: 'ADMIN_SYNC_KYC_AVATARS',
+        targetResource: 'StreamerProfile:BatchSync',
+        details: {
+          scanned: approvedProfiles.length,
+          updated,
+          skipped,
+        },
+      },
+    });
+
+    return {
+      scanned: approvedProfiles.length,
+      updated,
+      skipped,
+      updatedUsers,
     };
   }
 }

@@ -25,6 +25,7 @@ import {
   ToggleSpecialBadgeDto,
   ToggleVerifiedBadgeDto,
   RecordPayoutDto,
+  ReviewAvatarRequestDto,
 } from './dto/admin.dto';
 
 @ApiTags('Admin Panel')
@@ -326,5 +327,32 @@ export class AdminController {
     @Body('reason') reason?: string,
   ) {
     return this.adminService.rejectPanditDeletion(userId, adminId, adminEmail, reason);
+  }
+
+  // --- Pandit Profile Photo Change Approvals & KYC Avatar Sync ---
+  @Get('avatar-requests')
+  @ApiOperation({ summary: 'List Pandit profile photo change requests for Admin review' })
+  async getAvatarRequests(@Query('status') status?: string) {
+    return this.adminService.getAvatarRequests(status);
+  }
+
+  @Patch('avatar-requests/:id')
+  @ApiOperation({ summary: 'Approve or reject a Pandit profile photo change request' })
+  async reviewAvatarRequest(
+    @Param('id') id: string,
+    @CurrentUser('id') adminId: string,
+    @CurrentUser('email') adminEmail: string,
+    @Body() dto: ReviewAvatarRequestDto,
+  ) {
+    return this.adminService.reviewAvatarRequest(id, adminId, adminEmail, dto);
+  }
+
+  @Post('pandits/sync-kyc-avatars')
+  @ApiOperation({ summary: 'Backfill missing Pandit profile photos from their approved KYC photographs' })
+  async syncApprovedPanditAvatars(
+    @CurrentUser('id') adminId: string,
+    @CurrentUser('email') adminEmail: string,
+  ) {
+    return this.adminService.syncApprovedPanditAvatars(adminId, adminEmail);
   }
 }

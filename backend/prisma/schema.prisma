@@ -79,6 +79,13 @@ enum PaymentProvider {
   MOCK
 }
 
+enum AvatarRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
 model User {
   id                   String             @id @default(uuid())
   email                String             @unique
@@ -126,6 +133,8 @@ model User {
   payoutsApproved      PanditPayout[]     @relation("PayoutApprovedBy")
   devoteePoojaBookings PoojaBooking[]     @relation("DevoteePoojaBookings")
   panditPoojaBookings  PoojaBooking[]     @relation("PanditPoojaBookings")
+  avatarChangeRequests AvatarChangeRequest[] @relation("UserAvatarRequests")
+  reviewedAvatarRequests AvatarChangeRequest[] @relation("ReviewedAvatarRequests")
 
   @@index([email])
   @@index([role, status])
@@ -631,4 +640,22 @@ model WalletTopupOrder {
 
   @@index([userId, status])
   @@index([orderId])
+}
+
+model AvatarChangeRequest {
+  id              String              @id @default(uuid())
+  userId          String
+  user            User                @relation("UserAvatarRequests", fields: [userId], references: [id], onDelete: Cascade)
+  storageKey      String              @db.VarChar(255)
+  avatarUrl       String              @db.VarChar(500)
+  status          AvatarRequestStatus @default(PENDING)
+  reviewedById    String?
+  reviewedBy      User?               @relation("ReviewedAvatarRequests", fields: [reviewedById], references: [id], onDelete: SetNull)
+  rejectionReason String?             @db.VarChar(300)
+  reviewedAt      DateTime?           @db.Timestamptz
+  createdAt       DateTime            @default(now()) @db.Timestamptz
+  updatedAt       DateTime            @updatedAt @db.Timestamptz
+
+  @@index([userId, status])
+  @@index([status, createdAt])
 }

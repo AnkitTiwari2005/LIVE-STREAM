@@ -123,7 +123,7 @@ const STATIC_DIRECTORY: SearchItem[] = [
     category: 'Streamer',
     categoryHi: 'प्रसारक',
     url: '/streamer/apply',
-    image: '/images/pandits/pandit-rohit-tiwari.webp',
+    image: '/logo.webp',
     keywords: 'apply pandit become acharya priest verification onboard kyc',
   },
   {
