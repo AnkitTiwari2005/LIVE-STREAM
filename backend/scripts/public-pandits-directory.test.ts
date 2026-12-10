@@ -199,5 +199,19 @@ function ok(cond: any, msg: string) {
     'rewritePanditShellHtml rewrites escaped head SEO/OG tags and preserves body payload',
   );
 
+  // 4b. `$` sequences in pandit-controlled name/bio must stay literal (String.replace special patterns)
+  const dollarHtml = sampleHtml.replace('</head>', '<script>var shell=1;</script></head>');
+  const dollarOut = rewritePanditShellHtml(dollarHtml, {
+    siteOrigin: 'https://paramdarshan.com',
+    slug: 'dollar-test',
+    name: "Pt. A $' B $& C $$ D",
+    bio: 'Dakshina $$101 for $` puja',
+  });
+  ok(
+    (dollarOut.match(/<script>var shell=1;<\/script>/g) || []).length === 1 &&
+      dollarOut.includes("<title>Pt. A $' B $&amp; C $$ D — Verified Vedic Pandit | Param Darshan</title>"),
+    'rewritePanditShellHtml keeps $-patterns in name/bio literal (no head duplication or corruption)',
+  );
+
   console.log(`\nALL PUBLIC PANDITS DIRECTORY CHECKS PASSED (${passed} assertions)`);
 })();

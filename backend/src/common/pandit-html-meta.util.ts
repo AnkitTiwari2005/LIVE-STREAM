@@ -46,34 +46,34 @@ export function rewritePanditShellHtml(html: string, opts: PanditShellMetaOption
 
   let head = html.slice(0, headCloseIdx);
   head = head
-    .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
+    .replace(/<title>[\s\S]*?<\/title>/i, () => `<title>${safeTitle}</title>`)
     .replace(
       /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
-      `<meta name="description" content="${safeDesc}"/>`,
+      () => `<meta name="description" content="${safeDesc}"/>`,
     )
     .replace(
       /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
-      `<link rel="canonical" href="${safeCanonical}"/>`,
+      () => `<link rel="canonical" href="${safeCanonical}"/>`,
     )
     .replace(
       /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
-      `<meta property="og:title" content="${safeTitle}"/>`,
+      () => `<meta property="og:title" content="${safeTitle}"/>`,
     )
     .replace(
       /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
-      `<meta property="og:description" content="${safeDesc}"/>`,
+      () => `<meta property="og:description" content="${safeDesc}"/>`,
     )
     .replace(
       /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
-      `<meta property="og:url" content="${safeCanonical}"/>`,
+      () => `<meta property="og:url" content="${safeCanonical}"/>`,
     )
     .replace(
       /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
-      `<meta name="twitter:title" content="${safeTitle}"/>`,
+      () => `<meta name="twitter:title" content="${safeTitle}"/>`,
     )
     .replace(
       /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
-      `<meta name="twitter:description" content="${safeDesc}"/>`,
+      () => `<meta name="twitter:description" content="${safeDesc}"/>`,
     );
 
   return head + html.slice(headCloseIdx);
