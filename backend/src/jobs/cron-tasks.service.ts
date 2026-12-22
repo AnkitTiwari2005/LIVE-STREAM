@@ -9,6 +9,7 @@ import {
 import { RemindersService } from '../modules/notifications/reminders.service';
 import { StreamStatus, ViewingSessionStatus } from '@prisma/client';
 import { DbActivityCoordinator, dbActivity } from '../common/db-activity.coordinator';
+import { isMaintenanceModeEnabled } from '../common/config/maintenance.config';
 
 @Injectable()
 export class CronTasksService implements OnModuleInit, OnModuleDestroy {
@@ -23,7 +24,7 @@ export class CronTasksService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    if (process.env.RUN_CRONS !== 'false') {
+    if (process.env.RUN_CRONS !== 'false' && !isMaintenanceModeEnabled()) {
       this.activity.enableWorkerSubscriber();
     }
   }
@@ -44,7 +45,7 @@ export class CronTasksService implements OnModuleInit, OnModuleDestroy {
    */
   @Cron(CronExpression.EVERY_30_SECONDS)
   async handleStreamDisconnectWatchdog() {
-    if (process.env.RUN_CRONS === 'false') return;
+    if (process.env.RUN_CRONS === 'false' || isMaintenanceModeEnabled()) return;
     if (!this.activity.shouldRunBroadcastWatchdogs()) return;
 
     const twoMinutesAgo = new Date(Date.now() - 120 * 1000);
@@ -72,7 +73,7 @@ export class CronTasksService implements OnModuleInit, OnModuleDestroy {
    */
   @Cron(CronExpression.EVERY_MINUTE)
   async reconcileLiveRooms() {
-    if (process.env.RUN_CRONS === 'false') return;
+    if (process.env.RUN_CRONS === 'false' || isMaintenanceModeEnabled()) return;
     const now = Date.now();
     if (!this.activity.shouldRunBroadcastWatchdogs(now)) return;
 
@@ -170,7 +171,7 @@ export class CronTasksService implements OnModuleInit, OnModuleDestroy {
    */
   @Cron(CronExpression.EVERY_30_SECONDS)
   async handleCoinMeterWatchdog() {
-    if (process.env.RUN_CRONS === 'false') return;
+    if (process.env.RUN_CRONS === 'false' || isMaintenanceModeEnabled()) return;
     if (!this.activity.shouldRunBroadcastWatchdogs()) return;
 
     const ninetySecondsAgo = new Date(Date.now() - 90 * 1000);
@@ -228,7 +229,7 @@ export class CronTasksService implements OnModuleInit, OnModuleDestroy {
    */
   @Cron(CronExpression.EVERY_MINUTE)
   async dispatchReminders() {
-    if (process.env.RUN_CRONS === 'false') return;
+    if (process.env.RUN_CRONS === 'false' || isMaintenanceModeEnabled()) return;
     const now = Date.now();
     if (!this.activity.shouldRunReminders(now)) return;
 
@@ -264,7 +265,7 @@ export class CronTasksService implements OnModuleInit, OnModuleDestroy {
    */
   @Cron('0 3 * * *')
   async performDataRetentionPurge() {
-    if (process.env.RUN_CRONS === 'false') return;
+    if (process.env.RUN_CRONS === 'false' || isMaintenanceModeEnabled()) return;
 
     this.logger.log('Executing automated data retention purge...');
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);

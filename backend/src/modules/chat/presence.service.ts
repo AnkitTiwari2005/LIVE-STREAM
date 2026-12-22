@@ -23,6 +23,7 @@ import {
 import Redis from 'ioredis';
 import { createOptionalRedisClient } from '../../common/redis/redis.util';
 import { dbActivity } from '../../common/db-activity.coordinator';
+import { isMaintenanceModeEnabled } from '../../common/config/maintenance.config';
 
 export interface ViewerEntry {
   identity: string;
@@ -85,6 +86,9 @@ export class PresenceService implements OnModuleDestroy {
     // so serverless Postgres can suspend cleanly during inactivity.
     if (!this.reconcileTimer) {
       this.reconcileTimer = setInterval(() => {
+        if (isMaintenanceModeEnabled()) {
+          return;
+        }
         const hasActivity =
           this.streamViewers.size > 0 ||
           (this.gateway?.server?.engine?.clientsCount ?? 0) > 0 ||
@@ -469,6 +473,7 @@ export class PresenceService implements OnModuleDestroy {
    * Safe to call from the worker process (emits via Redis pub/sub, not socket.io direct).
    */
   async reconcileAll() {
+    if (isMaintenanceModeEnabled()) return;
     try {
       const activeStreams = await this.prisma.stream.findMany({
         where: { status: { in: ['LIVE', 'RECONNECTING_GRACE_PERIOD'] } },

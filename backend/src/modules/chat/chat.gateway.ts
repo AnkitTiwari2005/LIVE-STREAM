@@ -22,6 +22,7 @@ import { StreamsService } from '../streams/streams.service';
 import { isDevMode } from '../../common/runtime-mode';
 import { TokenBlacklistService } from '../../common/token-blacklist.service';
 import { isTokenIssuedBeforePasswordChange } from '../../common/token-freshness.util';
+import { isMaintenanceModeEnabled } from '../../common/config/maintenance.config';
 
 class InMemoryChatCache {
   private rateLimits = new Map<string, number>();
@@ -156,7 +157,16 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     this.redis = createOptionalRedisClient(this.logger, 'ChatGateway');
   }
 
-  afterInit(_server: Server) {
+  afterInit(server: Server) {
+    // Defense-in-depth Socket.IO namespace gate during maintenance mode
+    if (server && typeof (server as any).use === 'function') {
+      server.use((_socket, next) => {
+        if (isMaintenanceModeEnabled()) {
+          return next(new Error('MAINTENANCE_MODE'));
+        }
+        return next();
+      });
+    }
     // Wire PresenceService → this gateway (avoids circular DI in constructor)
     this.presenceService.setGateway(this);
     // Register in global accessor so VideoModule's webhook controller can reach it

@@ -26,6 +26,8 @@ import { PrismaService } from './database/prisma.service';
 import { StreamersService } from './modules/streamers/streamers.service';
 import { RETIRED_PANDIT_SLUGS } from './common/pandit-bio.util';
 import { rewritePanditShellHtml } from './common/pandit-html-meta.util';
+import { createMaintenanceMiddleware } from './common/middleware/maintenance.middleware';
+import { isMaintenanceModeEnabled } from './common/config/maintenance.config';
 
 const bootstrapLogger = new Logger('Bootstrap');
 
@@ -136,6 +138,13 @@ async function bootstrap() {
     res.setHeader('Surrogate-Control', 'no-store');
     next();
   });
+
+  // Temporary reversible maintenance gate (returns HTTP 503 + Retry-After + no-store
+  // while keeping liveness probes, signed webhooks, robots.txt, .well-known, and brand icons intact).
+  if (isMaintenanceModeEnabled()) {
+    logger.warn('MAINTENANCE MODE IS ACTIVE: serving HTTP 503 Service Unavailable for public routes.');
+  }
+  expressApp.use(createMaintenanceMiddleware());
 
   // Keep auth, wallet, studio, and admin routes out of search indexes without blocking
   // payment-gateway compliance crawlers from verifying /login/ and /wallet/topup/ in robots.txt.

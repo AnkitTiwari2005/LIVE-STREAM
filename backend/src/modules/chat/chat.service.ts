@@ -1,6 +1,7 @@
 import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { IndicWordFilter } from './utils/indic-word-filter';
+import { isMaintenanceModeEnabled } from '../../common/config/maintenance.config';
 
 const WORD_FILTER_RELOAD_MS = 6 * 60 * 60_000; // Reloaded immediately on admin edit; 6h fallback keeps DB idle-friendly
 
@@ -14,6 +15,10 @@ export class ChatService implements OnModuleInit {
   }
 
   onModuleInit() {
+    if (isMaintenanceModeEnabled()) {
+      this.logger.log('Skipping initial/periodic chat word filter DB sync while maintenance mode is active.');
+      return;
+    }
     // Delay initial load by 500ms so Passenger finishes worker spawn and port listening before first DB query
     setTimeout(() => {
       this.reloadWordFilter().catch((err) =>

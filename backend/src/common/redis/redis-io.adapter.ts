@@ -3,6 +3,7 @@ import { IoAdapter } from '@nestjs/platform-socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 import Redis from 'ioredis';
 import { resolveRedisUrl } from './redis.util';
+import { isMaintenanceModeEnabled } from '../config/maintenance.config';
 
 /**
  * Attaches `@socket.io/redis-adapter` when `REDIS_URL` is configured and reachable,
@@ -68,7 +69,19 @@ export class RedisIoAdapter extends IoAdapter {
   }
 
   createIOServer(port: number, options?: any): any {
-    const server = super.createIOServer(port, options);
+    const prevAllowRequest = options?.allowRequest;
+    const server = super.createIOServer(port, {
+      ...options,
+      allowRequest: (req: any, callback: (err: string | null | undefined, success: boolean) => void) => {
+        if (isMaintenanceModeEnabled()) {
+          return callback('MAINTENANCE_MODE', false);
+        }
+        if (typeof prevAllowRequest === 'function') {
+          return prevAllowRequest(req, callback);
+        }
+        return callback(null, true);
+      },
+    });
     if (this.adapterConstructor) {
       server.adapter(this.adapterConstructor);
     }
