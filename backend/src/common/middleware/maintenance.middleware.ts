@@ -118,7 +118,7 @@ export function renderMaintenanceHtml(): string {
       text-align: center;
     }
     .brand {
-      display: inline-flex;
+      display: flex;
       flex-direction: column;
       align-items: center;
       gap: 10px;
@@ -208,8 +208,12 @@ export function renderMaintenanceHtml(): string {
       font-size: 13px;
       color: var(--muted);
     }
-    .support a {
+    .support a,
+    .nowrap {
       color: var(--ink);
+      white-space: nowrap;
+    }
+    .support a {
       text-decoration: underline;
     }
     @media (max-width: 480px) {
@@ -252,8 +256,8 @@ export function renderMaintenanceHtml(): string {
     <div class="support">
       Need urgent assistance? Contact us at
       <a href="mailto:paramdarshan.com@gmail.com">paramdarshan.com@gmail.com</a>
-      · Helpline: <a href="tel:+919212283098">+91-92122-83098</a>
-      · WhatsApp: +91-96708-42038
+      · <span class="nowrap">Helpline: <a href="tel:+919212283098">+91-92122-83098</a></span>
+      · <span class="nowrap">WhatsApp: +91-96708-42038</span>
     </div>
   </main>
 </body>
