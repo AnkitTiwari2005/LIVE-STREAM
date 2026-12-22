@@ -4,7 +4,7 @@
  * Flip `MAINTENANCE_DEFAULT_ENABLED` to `false` (or set `MAINTENANCE_MODE=false`
  * in Hostinger environment settings) to bring the platform back online cleanly.
  */
-export const MAINTENANCE_DEFAULT_ENABLED = true;
+export const MAINTENANCE_DEFAULT_ENABLED = false;
 
 const TRUE_VALUES = new Set(['1', 'true', 'yes', 'on']);
 const FALSE_VALUES = new Set(['0', 'false', 'no', 'off']);
