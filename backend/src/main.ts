@@ -65,6 +65,10 @@ async function bootstrap() {
     app = await NestFactory.create(AppModule, {
       rawBody: true, // Required for cryptographic SHA-256 HMAC LiveKit Webhook verification
     });
+    // LiveKit sends Content-Type: application/webhook+json; include application/json too
+    // because registering jsonParser before init() satisfies ExpressAdapter.isMiddlewareApplied('jsonParser')
+    // and would otherwise skip Nest's default application/json parser.
+    app.useBodyParser('json', { type: ['application/json', 'application/webhook+json'] });
     logger.log('Nest application instance created successfully.');
   } catch (err: any) {
     logger.error(`Failed to create Nest application instance: ${err?.message || err}`, err?.stack);
