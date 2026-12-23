@@ -74,12 +74,8 @@ async function bootstrap() {
   await redisIoAdapter.connectToRedis();
   app.useWebSocketAdapter(redisIoAdapter);
 
-  // Trust the reverse proxies in front of the app: 1 on Hostinger (hcdn), 2 behind
-  // Cloudflare + Coolify's Traefik. A number above the real proxy count lets clients
-  // forge their IP and slip past rate limits.
-  const rawTrustedProxyHops = (process.env.TRUSTED_PROXY_HOPS ?? '1').trim();
-  const trustedProxyHops = /^\d+$/.test(rawTrustedProxyHops) ? Number.parseInt(rawTrustedProxyHops, 10) : 1;
-  app.getHttpAdapter().getInstance().set('trust proxy', trustedProxyHops);
+  // Trust first proxy hop (Hostinger hcdn / Cloudflare reverse proxy)
+  app.getHttpAdapter().getInstance().set('trust proxy', 1);
 
   // High-performance gzip/brotli compression for mobile and desktop speeds
   app.use(compression());
