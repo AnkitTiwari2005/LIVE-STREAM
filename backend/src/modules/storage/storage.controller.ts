@@ -146,7 +146,7 @@ export class StorageController {
           action: 'KYC_DOCUMENT_VIEWED',
           targetResource: `Storage:${key}`,
           details: {
-            ip: (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip,
+            ip: req.ip || (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim(),
             userAgent: req.headers['user-agent'] || 'unknown',
           },
         },

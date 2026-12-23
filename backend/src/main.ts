@@ -28,6 +28,7 @@ import { RETIRED_PANDIT_SLUGS } from './common/pandit-bio.util';
 import { rewritePanditShellHtml } from './common/pandit-html-meta.util';
 import { createMaintenanceMiddleware } from './common/middleware/maintenance.middleware';
 import { isMaintenanceModeEnabled } from './common/config/maintenance.config';
+import { resolveTrustedProxyConfig } from './common/config/proxy.util';
 
 const bootstrapLogger = new Logger('Bootstrap');
 
@@ -74,8 +75,15 @@ async function bootstrap() {
   await redisIoAdapter.connectToRedis();
   app.useWebSocketAdapter(redisIoAdapter);
 
-  // Trust first proxy hop (Hostinger hcdn / Cloudflare reverse proxy)
-  app.getHttpAdapter().getInstance().set('trust proxy', 1);
+  // Trust the reverse proxies in front of the app: 1 on Hostinger (hcdn), 2 behind
+  // Cloudflare + Coolify Traefik. Never trust more hops than exist in front of Node.
+  const proxyConfig = resolveTrustedProxyConfig();
+  if (proxyConfig.usedFallback) {
+    logger.warn(
+      `Invalid TRUSTED_PROXY_HOPS [${proxyConfig.raw}]; defaulting safely to ${proxyConfig.hops} hop(s).`,
+    );
+  }
+  app.getHttpAdapter().getInstance().set('trust proxy', proxyConfig.hops);
 
   // High-performance gzip/brotli compression for mobile and desktop speeds
   app.use(compression());
@@ -536,6 +544,7 @@ Sacred Live Pooja, Aarti Darshan & Vedic Astrology Streaming Platform
     } catch {
       /* never block startup on this advisory check */
     }
+    app.enableShutdownHooks(['SIGTERM', 'SIGINT']);
     await app.listen(port);
     logger.log(`API Server successfully running on port/socket [${port}] with prefix /api/v1 (OpenAPI docs at /api/docs)`);
   } catch (listenErr: any) {

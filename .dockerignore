@@ -1,0 +1,32 @@
+# Used only by the root Dockerfile (Coolify). The compose builds use
+# backend/ and frontend/ as their own contexts and are unaffected.
+
+.git
+**/node_modules
+**/.next
+**/dist
+**/dist-seed
+frontend/out
+**/*.tsbuildinfo
+
+# Built client is rebuilt from source inside the image.
+backend/public/client
+
+# Runtime data lives on the /data volume, never in the image.
+backend/public/uploads
+backend/storage
+
+**/.env
+**/.env.*
+!**/.env.example
+
+backups
+docker-logs
+certbot-www
+*.log
+.vscode
+.idea
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
