@@ -157,6 +157,21 @@ const ok = (cond: boolean, msg: string) => {
     ok(queries > afterBootQueries, 'crons: wakeBroadcasts resumes DB reconciliation immediately');
     ok(staleCleanupCalls === 1, 'crons: stale 48h cleanup skipped within 1-hour window even when live');
 
+    // Coin meter watchdog must never pass lastTickAt: null on non-nullable DateTime field
+    let meterWhere: any = null;
+    prismaMock.streamViewingSession.findMany = async (args: any) => {
+      queries++;
+      meterWhere = args?.where;
+      return [];
+    };
+    await crons.handleCoinMeterWatchdog();
+    ok(
+      !!meterWhere &&
+        meterWhere.lastTickAt?.lte instanceof Date &&
+        !JSON.stringify(meterWhere).includes('"lastTickAt":null'),
+      'crons: coin meter watchdog filters non-nullable lastTickAt via lte without null',
+    );
+
     // Ending stream cleanly returns crons to idle on next sweep
     liveCount = 0;
     dbActivity.markBroadcastDirty();

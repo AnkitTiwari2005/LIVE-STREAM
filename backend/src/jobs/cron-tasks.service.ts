@@ -189,12 +189,8 @@ export class CronTasksService implements OnModuleInit, OnModuleDestroy {
       const expiredSessions = await this.prisma.streamViewingSession.findMany({
         where: {
           status: 'ACTIVE',
-          // R-03: also catch sessions where lastTickAt IS NULL.
           stream: { status: StreamStatus.LIVE },
-          OR: [
-            { lastTickAt: { lte: ninetySecondsAgo } },
-            { lastTickAt: null, startedAt: { lte: ninetySecondsAgo } },
-          ],
+          lastTickAt: { lte: ninetySecondsAgo },
         },
         include: {
           stream: { select: { id: true, title: true } },
